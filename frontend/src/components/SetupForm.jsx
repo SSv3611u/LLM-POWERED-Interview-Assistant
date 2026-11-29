@@ -1,21 +1,45 @@
 import { useState } from 'react'
+import { extractResume } from '../api/interviewApi.js'
 
 export default function SetupForm({ onStart, loading }) {
   const [targetRole, setTargetRole] = useState('')
   const [techStack, setTechStack] = useState('')
   const [resumeSummary, setResumeSummary] = useState('')
+  const [resumeFileName, setResumeFileName] = useState('')
   const [numberOfQuestions, setNumberOfQuestions] = useState(5)
+  const [practiceMode, setPracticeMode] = useState('Mixed')
+  const [difficulty, setDifficulty] = useState('Adaptive')
   const [extracting, setExtracting] = useState(false)
+  const [uploadError, setUploadError] = useState('')
 
   async function handleResumeUpload(event) {
     const file = event.target.files?.[0]
     if (!file) return
+    setUploadError('')
+    setResumeSummary('')
+    setResumeFileName('')
+    const extension = file.name.toLowerCase().split('.').pop()
+    if (!['pdf', 'docx'].includes(extension)) {
+      setUploadError('Choose a PDF or Word document (.docx). Save older .doc files as .docx first.')
+      event.target.value = ''
+      return
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setUploadError('The PDF must be 5 MB or smaller.')
+      event.target.value = ''
+      return
+    }
     setExtracting(true)
     try {
-      const { extractResume } = await import('../api/interviewApi.js')
       const { text } = await extractResume(file)
       setResumeSummary(text)
-    } finally { setExtracting(false) }
+      setResumeFileName(file.name)
+    } catch (error) {
+      setUploadError(error.message || 'Could not read this PDF. You can paste your resume summary instead.')
+    } finally {
+      setExtracting(false)
+      event.target.value = ''
+    }
   }
 
   function handleSubmit(e) {
@@ -26,6 +50,8 @@ export default function SetupForm({ onStart, loading }) {
       techStack,
       resumeSummary,
       numberOfQuestions: Number(numberOfQuestions),
+      practiceMode,
+      difficulty,
     })
   }
 
@@ -60,14 +86,25 @@ export default function SetupForm({ onStart, loading }) {
       </div>
 
       <div className="field">
-        <label>Resume Summary (Optional)</label>
+        <label htmlFor="resume-upload">Upload Resume (PDF or Word) <span aria-hidden="true">*</span></label>
+        <div className="upload-row"><label className="file-button">{extracting ? 'Analyzing resume...' : resumeFileName ? 'Replace resume' : 'Choose resume file'}<input id="resume-upload" type="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" onChange={handleResumeUpload} disabled={extracting} required={!resumeSummary} /></label></div>
+        <div className="hint" role="status">{resumeFileName ? `${resumeFileName} analyzed. Questions will be based on its projects, skills, and experience.` : 'Upload a text-based PDF or Word .docx resume to continue. Scanned image-only PDFs may not contain extractable text.'}</div>
+        {uploadError && <div className="voice-status" role="alert">{uploadError}</div>}
+      </div>
 
-        <textarea
-          placeholder="Paste your resume summary, projects, internships or achievements..."
-          value={resumeSummary}
-          onChange={(e) => setResumeSummary(e.target.value)}
-        />
-        <div className="upload-row"><label className="file-button">{extracting ? 'Reading resume...' : 'Upload PDF resume'}<input type="file" accept="application/pdf" onChange={handleResumeUpload} disabled={extracting} /></label></div>
+      <div className="field">
+        <label>Practice Mode</label>
+        <select value={practiceMode} onChange={(e) => setPracticeMode(e.target.value)}>
+          <option value="Mixed">Mixed interview</option><option value="Technical">Technical</option><option value="Behavioral">Behavioral</option><option value="Rapid Fire">Rapid fire</option>
+        </select>
+      </div>
+
+      <div className="field">
+        <label>Question Difficulty</label>
+        <select value={difficulty} onChange={(e) => setDifficulty(e.target.value)}>
+          <option value="Adaptive">Adaptive</option><option value="Easy">Easy</option><option value="Medium">Medium</option><option value="Hard">Hard</option>
+        </select>
+        <div className="hint">Adaptive difficulty adjusts based on your answers.</div>
       </div>
 
       <div className="field">
@@ -86,9 +123,9 @@ export default function SetupForm({ onStart, loading }) {
         <button
           className="primary"
           type="submit"
-          disabled={loading}
+          disabled={loading || extracting || !resumeSummary.trim()}
         >
-          {loading ? 'Generating Questions...' : 'Start Mock Interview'}
+          {extracting ? 'Finishing resume analysis...' : loading ? 'Generating Questions...' : 'Start Mock Interview'}
         </button>
       </div>
     </form>

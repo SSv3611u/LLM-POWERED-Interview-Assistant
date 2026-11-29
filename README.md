@@ -13,6 +13,7 @@ The application generates role-specific mock interview questions, evaluates cand
   - Tech Stack
   - Resume Summary (Optional)
 - Adaptive questions that change difficulty after each answer
+- Voice dictation for interview answers, with editable speech-to-text transcripts
 - Explainable answer evaluation with correctness, depth, communication and relevance rubrics
 - Personalized feedback
 - Ideal answer points
@@ -160,6 +161,8 @@ Frontend runs at:
 ```
 http://localhost:5173
 ```
+
+Voice dictation uses the browser's Speech Recognition API. It is available in supported browsers (such as Chrome or Edge) when microphone permission is granted; recognized words are added to the answer field and can be edited before submission. Browser support and audio processing behavior depend on the browser and its speech recognition service. Typing remains available if voice input is unavailable.
 
 ---
 

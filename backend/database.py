@@ -18,6 +18,8 @@ def apply_sqlite_compatibility_migrations():
         "user_id": "INTEGER",
         "number_of_questions": "INTEGER NOT NULL DEFAULT 5",
         "current_difficulty": "VARCHAR(20) NOT NULL DEFAULT 'Medium'",
+        "difficulty_mode": "VARCHAR(20) NOT NULL DEFAULT 'Adaptive'",
+        "practice_mode": "VARCHAR(30) NOT NULL DEFAULT 'Mixed'",
     }
     question_columns = {column["name"] for column in inspector.get_columns("questions")}
     question_additions = {"difficulty": "VARCHAR(20) NOT NULL DEFAULT 'Medium'", "skill": "VARCHAR(100)"}

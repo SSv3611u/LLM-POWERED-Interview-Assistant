@@ -25,6 +25,8 @@ class InterviewSession(Base):
     resume_summary = Column(Text)
     number_of_questions = Column(Integer, nullable=False, default=5)
     current_difficulty = Column(String(20), nullable=False, default="Medium")
+    difficulty_mode = Column(String(20), nullable=False, default="Adaptive")
+    practice_mode = Column(String(30), nullable=False, default="Mixed")
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
     user = relationship("User", back_populates="sessions")
     questions = relationship("Question", back_populates="session", cascade="all, delete-orphan", order_by="Question.order_index", lazy="select")

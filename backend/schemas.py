@@ -27,8 +27,10 @@ class ProfileResponse(BaseModel):
 class CreateSessionRequest(BaseModel):
     targetRole: str = Field(..., min_length=2, max_length=100)
     techStack: str = Field(..., min_length=2)
-    resumeSummary: Optional[str] = Field(default=None, max_length=12000)
+    resumeSummary: str = Field(..., min_length=20, max_length=12000)
     numberOfQuestions: int = Field(default=5, ge=3, le=15)
+    practiceMode: str = Field(default="Mixed", pattern="^(Mixed|Technical|Behavioral|Rapid Fire)$")
+    difficulty: str = Field(default="Adaptive", pattern="^(Adaptive|Easy|Medium|Hard)$")
 
 class SubmitAnswerRequest(BaseModel):
     answerText: str = Field(..., min_length=5, max_length=10000)
