@@ -24,7 +24,7 @@ The application generates role-specific mock interview questions, evaluates cand
 - Human-review dashboard to compare AI and reviewer scores
 - Responsive React frontend
 - FastAPI backend
-- SQLite database
+- Supabase PostgreSQL database
 
 ---
 
@@ -40,7 +40,7 @@ The application generates role-specific mock interview questions, evaluates cand
 - Python
 - FastAPI
 - SQLAlchemy
-- SQLite
+- PostgreSQL via Supabase
 
 ### AI Model
 - Groq API
@@ -124,7 +124,10 @@ GROQ_API_KEY=your_api_key
 GROQ_API_URL=https://api.groq.com/openai/v1/chat/completions
 GROQ_MODEL=openai/gpt-oss-120b
 AUTH_SECRET=replace-with-a-long-random-secret-before-deployment
+DATABASE_URL=postgresql+psycopg://postgres:<database-password>@<supabase-host>:5432/postgres?sslmode=require
 ```
+
+Copy `backend/.env.example` and set `DATABASE_URL` to the connection string from your Supabase project's **Connect** dialog. Keep the database password private and configure the same variable as a secret in Render for the deployed backend.
 
 ### Start Backend
 
@@ -185,15 +188,13 @@ Voice dictation uses the browser's Speech Recognition API. It is available in su
 
 # 🗄 Database
 
-The project uses **SQLite**.
+The backend uses **Supabase PostgreSQL** and requires `DATABASE_URL`; it will not create or fall back to a local SQLite database. For a one-time import of the legacy local database, configure `DATABASE_URL`, then run this from the `backend` folder:
 
-A database file is automatically created when the backend starts.
-
-```
-interview_prep.db
+```bash
+python migrate_sqlite_to_postgres.py
 ```
 
-Delete this file anytime if you want to reset all interview sessions.
+The importer preserves the original SQLite file and refuses to insert records if the Supabase application tables already contain data. After verifying the hosted records in the Supabase Table Editor, the legacy `backend/interview_prep.db` can be removed.
 
 ---
 

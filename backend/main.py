@@ -17,11 +17,10 @@ import interview_service
 import models
 import schemas
 from auth import create_token, current_user, hash_password, verify_password
-from database import Base, engine, get_db, apply_sqlite_compatibility_migrations
+from database import Base, engine, get_db
 from grok_service import GroqServiceError
 
 Base.metadata.create_all(bind=engine)
-apply_sqlite_compatibility_migrations()
 app = FastAPI(title="Interview Prep Assistant API", version="3.0.0")
 allow_origins = ["http://localhost:5173", "http://127.0.0.1:5173"] + [x.strip() for x in os.getenv("ALLOWED_ORIGINS", "").split(",") if x.strip()]
 app.add_middleware(CORSMiddleware, allow_origins=allow_origins, allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
