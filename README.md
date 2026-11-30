@@ -188,13 +188,7 @@ Voice dictation uses the browser's Speech Recognition API. It is available in su
 
 # 🗄 Database
 
-The backend uses **Supabase PostgreSQL** and requires `DATABASE_URL`; it will not create or fall back to a local SQLite database. For a one-time import of the legacy local database, configure `DATABASE_URL`, then run this from the `backend` folder:
-
-```bash
-python migrate_sqlite_to_postgres.py
-```
-
-The importer preserves the original SQLite file and refuses to insert records if the Supabase application tables already contain data. After verifying the hosted records in the Supabase Table Editor, the legacy `backend/interview_prep.db` can be removed.
+The backend uses **Supabase PostgreSQL** and requires `DATABASE_URL`; it will not create or fall back to a local SQLite database. View and manage the hosted records in the Supabase dashboard's **Table Editor**.
 
 ---
 
