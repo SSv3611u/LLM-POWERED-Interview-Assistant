@@ -26,6 +26,12 @@ def _apply_user_scope(session, transaction, connection):
     if user_id is not None:
         connection.execute(text("SELECT set_config('app.user_id', :user_id, true)"), {"user_id": str(user_id)})
 
+
+def set_user_scope(session, user_id: int):
+    """Set the RLS identity now, including when a query already opened a transaction."""
+    session.info["app_user_id"] = user_id
+    session.execute(text("SELECT set_config('app.user_id', :user_id, true)"), {"user_id": str(user_id)})
+
 def get_db():
     db = SessionLocal()
     try:

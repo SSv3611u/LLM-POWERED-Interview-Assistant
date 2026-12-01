@@ -20,7 +20,7 @@ import interview_service
 import models
 import schemas
 from auth import ACCESS_COOKIE_NAME, REFRESH_COOKIE_NAME, REFRESH_TOKEN_TTL, ACCESS_TOKEN_TTL, create_access_token, create_refresh_token, current_user, dummy_password_hash, hash_password, hash_refresh_token, new_refresh_expiry, utcnow_naive, verify_password
-from database import get_db
+from database import get_db, set_user_scope
 from groq_service import GroqServiceError
 from security_controls import DailyUserQuota, SlidingWindowLimiter, client_address, request_policy
 
@@ -85,7 +85,7 @@ def _clear_session_cookies(response: Response):
     response.delete_cookie(key=REFRESH_COOKIE_NAME, path="/api/auth", httponly=True, secure=secure, samesite="lax")
 
 def _issue_auth_session(response: Response, user_id: int, name: str, db: DBSession) -> schemas.AuthResponse:
-    db.info["app_user_id"] = user_id
+    set_user_scope(db, user_id)
     refresh_token = create_refresh_token()
     auth_session = models.AuthSession(user_id=user_id, refresh_token_hash=hash_refresh_token(refresh_token), expires_at=new_refresh_expiry())
     db.add(auth_session)
@@ -145,7 +145,7 @@ def refresh_session(request: Request, response: Response, db: DBSession = Depend
     if not row or row["revoked_at"] is not None or row["expires_at"] <= now:
         _clear_session_cookies(response)
         raise HTTPException(status_code=401, detail="Your session has expired. Please sign in again.")
-    db.info["app_user_id"] = row["user_id"]
+    set_user_scope(db, row["user_id"])
     auth_session = db.get(models.AuthSession, row["id"])
     user = db.get(models.User, row["user_id"])
     if not auth_session or not user or auth_session.revoked_at or auth_session.expires_at <= now:
@@ -164,7 +164,7 @@ def logout(request: Request, response: Response, db: DBSession = Depends(get_db)
     if raw_token:
         row = db.execute(text("SELECT id, user_id, expires_at, revoked_at FROM public.lookup_refresh_session(:token_hash)"), {"token_hash": hash_refresh_token(raw_token)}).mappings().first()
         if row and row["revoked_at"] is None:
-            db.info["app_user_id"] = row["user_id"]
+            set_user_scope(db, row["user_id"])
             auth_session = db.get(models.AuthSession, row["id"])
             if auth_session:
                 auth_session.revoked_at = utcnow_naive()

@@ -1,4 +1,5 @@
 from security_controls import DailyUserQuota, SlidingWindowLimiter, client_address, request_policy
+from database import set_user_scope
 
 
 def test_auth_limits_are_scoped_and_bounded():
@@ -24,3 +25,16 @@ def test_daily_quota_is_per_user_and_day():
 
 def test_forwarded_client_ip_uses_render_rightmost_address():
     assert client_address("198.51.100.1, 203.0.113.2", "127.0.0.1") == "203.0.113.2"
+
+
+def test_user_scope_is_applied_immediately_to_an_open_transaction():
+    class FakeSession:
+        info = {}
+
+        def execute(self, statement, params):
+            self.last_scope = params["user_id"]
+
+    session = FakeSession()
+    set_user_scope(session, 42)
+    assert session.info["app_user_id"] == 42
+    assert session.last_scope == "42"

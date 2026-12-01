@@ -9,7 +9,7 @@ from fastapi import Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
 import models
-from database import get_db
+from database import get_db, set_user_scope
 
 ACCESS_COOKIE_NAME = "interview_access"
 REFRESH_COOKIE_NAME = "interview_refresh"
@@ -100,7 +100,7 @@ def current_user(request: Request, db: Session = Depends(get_db)) -> models.User
     if not token:
         raise HTTPException(status_code=401, detail="Sign in is required.")
     user_id, session_id = read_access_token(token)
-    db.info["app_user_id"] = user_id
+    set_user_scope(db, user_id)
     user = db.get(models.User, user_id)
     auth_session = db.get(models.AuthSession, session_id)
     if not user or not auth_session or auth_session.user_id != user_id or auth_session.revoked_at or auth_session.expires_at <= utcnow_naive():

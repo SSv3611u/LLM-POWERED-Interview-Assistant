@@ -63,7 +63,7 @@ WITH CHECK (EXISTS (SELECT 1 FROM public.questions AS q JOIN public.interview_se
 USING (EXISTS (SELECT 1 FROM public.answers AS a JOIN public.questions AS q ON q.id = a.question_id JOIN public.interview_sessions AS s ON s.id = q.session_id WHERE a.id = evaluation_records.answer_id AND s.user_id = NULLIF(current_setting('app.user_id', true), '')::integer))
 WITH CHECK (EXISTS (SELECT 1 FROM public.answers AS a JOIN public.questions AS q ON q.id = a.question_id JOIN public.interview_sessions AS s ON s.id = q.session_id WHERE a.id = evaluation_records.answer_id AND s.user_id = NULLIF(current_setting('app.user_id', true), '')::integer))""")
     op.execute("CREATE POLICY interview_app_auth_sessions_select_own ON public.auth_sessions FOR SELECT TO interview_app USING (user_id = NULLIF(current_setting('app.user_id', true), '')::integer)")
-    op.execute("CREATE POLICY interview_app_auth_sessions_insert ON public.auth_sessions FOR INSERT TO interview_app WITH CHECK (true)")
+    op.execute("CREATE POLICY interview_app_auth_sessions_insert ON public.auth_sessions FOR INSERT TO interview_app WITH CHECK (user_id = NULLIF(current_setting('app.user_id', true), '')::integer)")
     op.execute("""CREATE POLICY interview_app_auth_sessions_update_own ON public.auth_sessions FOR UPDATE TO interview_app
 USING (user_id = NULLIF(current_setting('app.user_id', true), '')::integer)
 WITH CHECK (user_id = NULLIF(current_setting('app.user_id', true), '')::integer)""")
