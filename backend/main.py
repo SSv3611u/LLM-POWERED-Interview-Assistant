@@ -2,11 +2,10 @@ from dotenv import load_dotenv
 load_dotenv()
 
 import io
+import logging
 import os
-import time
 import zipfile
 import xml.etree.ElementTree as ET
-from collections import deque
 from typing import List
 
 from fastapi import Depends, FastAPI, File, HTTPException, Request, Response, UploadFile
@@ -20,65 +19,79 @@ from sqlalchemy.orm import Session as DBSession
 import interview_service
 import models
 import schemas
-from auth import AUTH_COOKIE_NAME, create_token, current_user, hash_password, verify_password
-from database import Base, engine, get_db
-from grok_service import GroqServiceError
+from auth import ACCESS_COOKIE_NAME, REFRESH_COOKIE_NAME, REFRESH_TOKEN_TTL, ACCESS_TOKEN_TTL, create_access_token, create_refresh_token, current_user, dummy_password_hash, hash_password, hash_refresh_token, new_refresh_expiry, utcnow_naive, verify_password
+from database import get_db
+from groq_service import GroqServiceError
+from security_controls import DailyUserQuota, SlidingWindowLimiter, client_address, request_policy
 
-Base.metadata.create_all(bind=engine)
 app = FastAPI(title="Interview Prep Assistant API", version="3.0.0")
-allow_origins = ["http://localhost:5173", "http://127.0.0.1:5173"] + [x.strip() for x in os.getenv("ALLOWED_ORIGINS", "").split(",") if x.strip()]
+logger = logging.getLogger("interview_api")
+allow_origins = ["http://localhost:5173", "http://127.0.0.1:5173", "https://llm-powered-interview-preparation-a.vercel.app"] + [x.strip() for x in os.getenv("ALLOWED_ORIGINS", "").split(",") if x.strip()]
 app.add_middleware(CORSMiddleware, allow_origins=allow_origins, allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
 
-_rate_buckets: dict[str, deque[float]] = {}
-_request_count = 0
+_rate_limiter = SlidingWindowLimiter()
+_daily_user_usage = DailyUserQuota()
 
-def _rate_policy(path: str, method: str):
-    if method != "POST" or not path.startswith("/api/"):
-        return None
-    if path == "/api/auth/login": return "login", 10, 900
-    if path == "/api/auth/register": return "register", 5, 3600
-    if path == "/api/sessions": return "session-create", 10, 3600
-    if path == "/api/resume/extract": return "resume", 20, 3600
-    if path == "/api/speech/transcribe": return "transcribe", 20, 3600
-    if path.endswith("/answers"): return "answer-evaluation", 30, 3600
-    return "api", 120, 60
+def _enforce_daily_user_quota(user_id: int, bucket: str, limit: int):
+    if not _daily_user_usage.consume(user_id, bucket, limit):
+        raise HTTPException(status_code=429, detail="Your daily usage limit has been reached. Please try again tomorrow.")
 
 @app.middleware("http")
 async def rate_limit_requests(request: Request, call_next):
-    global _request_count
-    policy = _rate_policy(request.url.path, request.method)
+    if request.method in {"POST", "PUT", "PATCH", "DELETE"} and request.url.path.startswith("/api/"):
+        origin = request.headers.get("origin")
+        referer = request.headers.get("referer")
+        request_origin = origin or (f"{request.url.scheme}://{request.url.netloc}" if not referer else None)
+        if not request_origin and referer:
+            from urllib.parse import urlsplit
+            parsed_referer = urlsplit(referer)
+            request_origin = f"{parsed_referer.scheme}://{parsed_referer.netloc}"
+        if not request_origin or request_origin.rstrip("/") not in {value.rstrip("/") for value in allow_origins}:
+            return JSONResponse(status_code=403, content={"detail": "Request origin is not allowed."})
+    policy = request_policy(request.url.path, request.method)
     if policy:
         scope, limit, window = policy
-        forwarded = request.headers.get("x-forwarded-for", "")
-        client_ip = forwarded.split(",")[-1].strip() if forwarded else ""
-        client_ip = client_ip or (request.client.host if request.client else "unknown")
+        client_ip = client_address(request.headers.get("x-forwarded-for", ""), request.client.host if request.client else None)
         key = f"{scope}:{client_ip}"
-        now = time.monotonic()
-        hits = _rate_buckets.setdefault(key, deque())
-        while hits and now - hits[0] >= window:
-            hits.popleft()
-        if len(hits) >= limit:
-            retry_after = max(1, int(window - (now - hits[0])))
+        retry_after = _rate_limiter.check(key, limit, window)
+        if retry_after is not None:
             return JSONResponse(status_code=429, content={"detail": "Too many requests. Please wait and try again."}, headers={"Retry-After": str(retry_after)})
-        hits.append(now)
-        _request_count += 1
-        if _request_count % 1000 == 0:
-            for bucket_key, bucket_hits in list(_rate_buckets.items()):
-                if not bucket_hits or now - bucket_hits[-1] > 3600:
-                    _rate_buckets.pop(bucket_key, None)
     return await call_next(request)
 
-def _issue_auth_cookie(response: Response, user: models.User) -> schemas.AuthResponse:
+def _set_session_cookies(response: Response, user_id: int, session_id: int, refresh_token: str):
+    secure = os.getenv("COOKIE_SECURE", "true").strip().lower() == "true"
     response.set_cookie(
-        key=AUTH_COOKIE_NAME,
-        value=create_token(user.id),
-        max_age=12 * 60 * 60,
+        key=ACCESS_COOKIE_NAME,
+        value=create_access_token(user_id, session_id),
+        max_age=int(ACCESS_TOKEN_TTL.total_seconds()),
         httponly=True,
-        secure=os.getenv("COOKIE_SECURE", "true").strip().lower() == "true",
+        secure=secure,
         samesite="lax",
-        path="/",
+        path="/api",
     )
-    return schemas.AuthResponse(name=user.name)
+    response.set_cookie(
+        key=REFRESH_COOKIE_NAME,
+        value=refresh_token,
+        max_age=int(REFRESH_TOKEN_TTL.total_seconds()),
+        httponly=True,
+        secure=secure,
+        samesite="lax",
+        path="/api/auth",
+    )
+
+def _clear_session_cookies(response: Response):
+    secure = os.getenv("COOKIE_SECURE", "true").strip().lower() == "true"
+    response.delete_cookie(key=ACCESS_COOKIE_NAME, path="/api", httponly=True, secure=secure, samesite="lax")
+    response.delete_cookie(key=REFRESH_COOKIE_NAME, path="/api/auth", httponly=True, secure=secure, samesite="lax")
+
+def _issue_auth_session(response: Response, user_id: int, name: str, db: DBSession) -> schemas.AuthResponse:
+    db.info["app_user_id"] = user_id
+    refresh_token = create_refresh_token()
+    auth_session = models.AuthSession(user_id=user_id, refresh_token_hash=hash_refresh_token(refresh_token), expires_at=new_refresh_expiry())
+    db.add(auth_session)
+    db.commit()
+    _set_session_cookies(response, user_id, auth_session.id, refresh_token)
+    return schemas.AuthResponse(name=name)
 
 @app.exception_handler(GroqServiceError)
 async def ai_error(_, exc): return JSONResponse(status_code=502, content={"success": False, "error": str(exc)})
@@ -87,34 +100,76 @@ async def lookup_error(_, exc): return JSONResponse(status_code=404, content={"s
 @app.exception_handler(ValueError)
 async def value_error(_, exc): return JSONResponse(status_code=400, content={"success": False, "error": str(exc)})
 @app.exception_handler(Exception)
-async def unexpected_error(_, exc):
+async def unexpected_error(request: Request, exc):
+    logger.exception("Unhandled request error path=%s", request.url.path)
     return JSONResponse(status_code=500, content={"success": False, "error": "The interview service could not process that response. Please try again."})
 
 @app.get("/")
 def home(): return {"message": "Interview Prep Assistant API", "status": "running", "version": "3.0.0"}
 @app.get("/health")
-def health(): return {"status": "healthy"}
+def health(db: DBSession = Depends(get_db)):
+    try:
+        db.execute(text("SELECT 1"))
+        return {"status": "healthy", "database": "connected"}
+    except Exception as exc:
+        logger.exception("Database health check failed")
+        raise HTTPException(status_code=503, detail="Database is unavailable.") from exc
 
-@app.post("/api/auth/register", response_model=schemas.AuthResponse)
-def register(request: schemas.RegisterRequest, response: Response, db: DBSession = Depends(get_db)):
+@app.post("/api/auth/register", response_model=schemas.RegisterResponse)
+def register(request: schemas.RegisterRequest, db: DBSession = Depends(get_db)):
     email = request.email.strip().lower()
     user = models.User(name=request.name.strip(), email=email, password_hash=hash_password(request.password))
     try:
-        db.add(user); db.commit(); db.refresh(user)
-    except IntegrityError as exc:
+        db.add(user); db.commit()
+    except IntegrityError:
         db.rollback()
-        raise ValueError("An account already exists for this email.") from exc
-    return _issue_auth_cookie(response, user)
+    return schemas.RegisterResponse(message="If an account can be created with these details, it is ready. Sign in to continue.")
 
 @app.post("/api/auth/login", response_model=schemas.AuthResponse)
 def login(request: schemas.LoginRequest, response: Response, db: DBSession = Depends(get_db)):
     user_row = db.execute(text("SELECT id, name, password_hash FROM public.lookup_auth_user(:email)"), {"email": request.email.strip().lower()}).mappings().first()
-    if not user_row or not verify_password(request.password, user_row["password_hash"]): raise HTTPException(status_code=401, detail="Invalid email or password.")
-    return _issue_auth_cookie(response, models.User(id=user_row["id"], name=user_row["name"]))
+    password_hash = user_row["password_hash"] if user_row else dummy_password_hash()
+    password_valid = verify_password(request.password, password_hash)
+    if not user_row or not password_valid: raise HTTPException(status_code=401, detail="Invalid email or password.")
+    return _issue_auth_session(response, user_row["id"], user_row["name"], db)
+
+@app.post("/api/auth/refresh", response_model=schemas.AuthResponse)
+def refresh_session(request: Request, response: Response, db: DBSession = Depends(get_db)):
+    raw_token = request.cookies.get(REFRESH_COOKIE_NAME)
+    if not raw_token:
+        _clear_session_cookies(response)
+        raise HTTPException(status_code=401, detail="Sign in is required.")
+    token_hash = hash_refresh_token(raw_token)
+    row = db.execute(text("SELECT id, user_id, expires_at, revoked_at FROM public.lookup_refresh_session(:token_hash)"), {"token_hash": token_hash}).mappings().first()
+    now = utcnow_naive()
+    if not row or row["revoked_at"] is not None or row["expires_at"] <= now:
+        _clear_session_cookies(response)
+        raise HTTPException(status_code=401, detail="Your session has expired. Please sign in again.")
+    db.info["app_user_id"] = row["user_id"]
+    auth_session = db.get(models.AuthSession, row["id"])
+    user = db.get(models.User, row["user_id"])
+    if not auth_session or not user or auth_session.revoked_at or auth_session.expires_at <= now:
+        _clear_session_cookies(response)
+        raise HTTPException(status_code=401, detail="Your session has expired. Please sign in again.")
+    refresh_token = create_refresh_token()
+    auth_session.refresh_token_hash = hash_refresh_token(refresh_token)
+    auth_session.expires_at = new_refresh_expiry()
+    db.commit()
+    _set_session_cookies(response, user.id, auth_session.id, refresh_token)
+    return schemas.AuthResponse(name=user.name)
 
 @app.post("/api/auth/logout")
-def logout(response: Response):
-    response.delete_cookie(key=AUTH_COOKIE_NAME, path="/", httponly=True, secure=os.getenv("COOKIE_SECURE", "true").strip().lower() == "true", samesite="lax")
+def logout(request: Request, response: Response, db: DBSession = Depends(get_db)):
+    raw_token = request.cookies.get(REFRESH_COOKIE_NAME)
+    if raw_token:
+        row = db.execute(text("SELECT id, user_id, expires_at, revoked_at FROM public.lookup_refresh_session(:token_hash)"), {"token_hash": hash_refresh_token(raw_token)}).mappings().first()
+        if row and row["revoked_at"] is None:
+            db.info["app_user_id"] = row["user_id"]
+            auth_session = db.get(models.AuthSession, row["id"])
+            if auth_session:
+                auth_session.revoked_at = utcnow_naive()
+                db.commit()
+    _clear_session_cookies(response)
     return {"success": True}
 
 @app.get("/api/profile", response_model=schemas.ProfileResponse)
@@ -164,6 +219,7 @@ async def extract_resume(file: UploadFile = File(...), user: models.User = Depen
 
 @app.post("/api/speech/transcribe")
 async def transcribe_speech(file: UploadFile = File(...), user: models.User = Depends(current_user)):
+    _enforce_daily_user_quota(user.id, "speech", 50)
     content = await file.read()
     if not content:
         raise HTTPException(status_code=400, detail="No audio was recorded.")
@@ -203,6 +259,7 @@ async def transcribe_speech(file: UploadFile = File(...), user: models.User = De
 
 @app.post("/api/sessions")
 def create_session(request: schemas.CreateSessionRequest, db: DBSession = Depends(get_db), user: models.User = Depends(current_user)):
+    _enforce_daily_user_quota(user.id, "llm", 40)
     session = interview_service.create_session(db, request, user.id)
     return {"success": True, "sessionId": session.id}
 
@@ -223,6 +280,7 @@ def resume_session(session_id: int, db: DBSession = Depends(get_db), user: model
 
 @app.post("/api/sessions/{session_id}/questions/{question_id}/answers", response_model=schemas.FeedbackResponse)
 def submit_answer(session_id: int, question_id: int, request: schemas.SubmitAnswerRequest, db: DBSession = Depends(get_db), user: models.User = Depends(current_user)):
+    _enforce_daily_user_quota(user.id, "llm", 40)
     return interview_service.submit_answer(db, session_id, question_id, request, user.id)
 
 @app.get("/api/sessions/{session_id}/summary", response_model=schemas.SessionSummaryResponse)

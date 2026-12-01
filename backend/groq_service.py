@@ -22,7 +22,7 @@ def chat(system_prompt: str, user_prompt: str) -> str:
             json={
                 "model": GROQ_MODEL,
                 "messages": [{"role": "system", "content": system_prompt}, {"role": "user", "content": user_prompt}],
-                "temperature": 0.25,
+                "temperature": 0.0,
                 "max_tokens": 1200,
                 "response_format": {"type": "json_object"},
             },

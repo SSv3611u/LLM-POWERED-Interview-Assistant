@@ -21,7 +21,14 @@ async function handle(res) {
   return body;
 }
 async function request(path, options = {}) {
-  return handle(await fetch(`${API_ROOT}${path}`, { ...options, credentials: "include", headers: { ...options.headers } }));
+  const requestOptions = { ...options, credentials: "include", headers: { ...options.headers } };
+  const response = await fetch(`${API_ROOT}${path}`, requestOptions);
+  const isAuthRequest = path.startsWith("/api/auth/");
+  if (response.status === 401 && !isAuthRequest) {
+    const refreshed = await fetch(`${API_ROOT}/api/auth/refresh`, { method: "POST", credentials: "include" });
+    if (refreshed.ok) return handle(await fetch(`${API_ROOT}${path}`, requestOptions));
+  }
+  return handle(response);
 }
 export const register = (data) => request("/api/auth/register", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
 export const login = (data) => request("/api/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });

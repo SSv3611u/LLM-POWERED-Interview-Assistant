@@ -13,6 +13,8 @@ venv/
 # Python cache
 __pycache__/
 *.pyc
+.pytest_cache/
+.coverage
 
 # Build folders
 dist/

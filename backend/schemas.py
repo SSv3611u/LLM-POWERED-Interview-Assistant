@@ -1,17 +1,20 @@
 from typing import List, Optional
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, EmailStr, Field
 
 class RegisterRequest(BaseModel):
     name: str = Field(..., min_length=2, max_length=100)
-    email: str = Field(..., min_length=5, max_length=255)
+    email: EmailStr = Field(..., max_length=255)
     password: str = Field(..., min_length=8, max_length=128)
 
 class LoginRequest(BaseModel):
-    email: str
+    email: EmailStr
     password: str
 
 class AuthResponse(BaseModel):
     name: str
+
+class RegisterResponse(BaseModel):
+    message: str
 
 class UpdateProfileRequest(BaseModel):
     name: str = Field(..., min_length=2, max_length=100)

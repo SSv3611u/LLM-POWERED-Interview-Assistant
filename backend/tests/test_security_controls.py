@@ -1,0 +1,26 @@
+from security_controls import DailyUserQuota, SlidingWindowLimiter, client_address, request_policy
+
+
+def test_auth_limits_are_scoped_and_bounded():
+    assert request_policy("/api/auth/login", "POST") == ("login", 10, 900)
+    assert request_policy("/api/auth/login", "GET") is None
+
+
+def test_limiter_expires_old_hits():
+    limiter = SlidingWindowLimiter()
+    assert limiter.check("login:ip", 2, 10, now=0) is None
+    assert limiter.check("login:ip", 2, 10, now=1) is None
+    assert limiter.check("login:ip", 2, 10, now=2) == 8
+    assert limiter.check("login:ip", 2, 10, now=10) is None
+
+
+def test_daily_quota_is_per_user_and_day():
+    quota = DailyUserQuota()
+    assert quota.consume(1, "llm", 1, day="2026-12-01")
+    assert not quota.consume(1, "llm", 1, day="2026-12-01")
+    assert quota.consume(2, "llm", 1, day="2026-12-01")
+    assert quota.consume(1, "llm", 1, day="2026-12-02")
+
+
+def test_forwarded_client_ip_uses_render_rightmost_address():
+    assert client_address("198.51.100.1, 203.0.113.2", "127.0.0.1") == "203.0.113.2"

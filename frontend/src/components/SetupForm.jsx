@@ -35,7 +35,7 @@ export default function SetupForm({ onStart, loading }) {
       setResumeSummary(text)
       setResumeFileName(file.name)
     } catch (error) {
-      setUploadError(error.message || 'Could not read this PDF. You can paste your resume summary instead.')
+      setUploadError(error.message || 'Could not read this resume. Upload a valid, text-based PDF or Word document (.docx).')
     } finally {
       setExtracting(false)
       event.target.value = ''

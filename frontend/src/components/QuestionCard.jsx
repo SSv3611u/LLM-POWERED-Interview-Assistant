@@ -11,7 +11,6 @@ export default function QuestionCard({
   answerText,
   onAnswerChange,
 }) {
-  const recognitionRef = useRef(null)
   const recorderRef = useRef(null)
   const chunksRef = useRef([])
   const peakLevelRef = useRef(0)
@@ -25,7 +24,6 @@ export default function QuestionCard({
   answerTextRef.current = answerText
 
   useEffect(() => () => {
-    recognitionRef.current?.stop()
     const recorder = recorderRef.current
     if (recorder?.state === 'recording') recorder.stop()
     clearInterval(meterTimerRef.current)
@@ -109,7 +107,6 @@ export default function QuestionCard({
     if (!answerText.trim()) return
 
     recorderRef.current?.stop()
-    recognitionRef.current?.stop()
     onSubmit(answerText)
   }
 

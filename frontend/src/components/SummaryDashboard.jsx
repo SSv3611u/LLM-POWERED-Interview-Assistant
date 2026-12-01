@@ -10,6 +10,7 @@ export default function SummaryDashboard({ summary, questions, onRestart, onRevi
       <div className="hint" style={{ marginBottom: 24 }}>
         {summary.questionsAnswered} of {summary.totalQuestions} questions answered — {summary.targetRole}
       </div>
+      <div className="hint">Self-ratings are useful for reflection, but they are not independent expert reviews.</div>
       <div className="hint">{practiceMode} mode · {difficulty} difficulty</div>
 
       {summary.feedbackList.map(f => (
@@ -22,7 +23,7 @@ export default function SummaryDashboard({ summary, questions, onRestart, onRevi
           <div className="rubric-grid">{Object.entries(f.rubric || {}).map(([name, score]) => <div key={name}><span>{name}</span><strong>{score}/10</strong></div>)}</div>
           <div className="feedback-text">{f.feedback}</div>
           <div className="ideal-points">{f.idealAnswerPoints}</div>
-          {onReview && <button className="link-button" onClick={() => onReview(f.questionId)}>Add human review</button>}
+          {onReview && <button className="link-button" onClick={() => onReview(f.questionId)}>Record self-assessment</button>}
         </div>
       ))}
 
