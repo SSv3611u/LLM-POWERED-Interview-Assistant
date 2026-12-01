@@ -26,6 +26,18 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $function$
 $function$""")
     op.execute("REVOKE ALL ON FUNCTION public.lookup_auth_user(text) FROM PUBLIC, anon, authenticated, service_role")
     op.execute("GRANT EXECUTE ON FUNCTION public.lookup_auth_user(text) TO interview_app")
+    op.execute("""CREATE OR REPLACE FUNCTION public.create_auth_user(p_name text, p_email text, p_password_hash text)
+RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $function$
+DECLARE created_user_id integer;
+BEGIN
+  INSERT INTO public.users (name, email, password_hash, created_at)
+  VALUES (p_name, p_email, p_password_hash, pg_catalog.now())
+  RETURNING id INTO created_user_id;
+  RETURN created_user_id;
+END
+$function$""")
+    op.execute("REVOKE ALL ON FUNCTION public.create_auth_user(text, text, text) FROM PUBLIC, anon, authenticated, service_role")
+    op.execute("GRANT EXECUTE ON FUNCTION public.create_auth_user(text, text, text) TO interview_app")
     op.execute("""CREATE OR REPLACE FUNCTION public.lookup_refresh_session(p_token_hash text)
 RETURNS TABLE(id integer, user_id integer, expires_at timestamp without time zone, revoked_at timestamp without time zone)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $function$

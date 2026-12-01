@@ -1,5 +1,5 @@
 from security_controls import DailyUserQuota, SlidingWindowLimiter, client_address, request_policy
-from database import set_user_scope
+from database import engine, set_user_scope
 
 
 def test_auth_limits_are_scoped_and_bounded():
@@ -38,3 +38,7 @@ def test_user_scope_is_applied_immediately_to_an_open_transaction():
     set_user_scope(session, 42)
     assert session.info["app_user_id"] == 42
     assert session.last_scope == "42"
+
+
+def test_database_errors_hide_sql_parameter_values():
+    assert engine.hide_parameters is True

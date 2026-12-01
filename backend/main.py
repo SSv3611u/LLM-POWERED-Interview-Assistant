@@ -118,9 +118,12 @@ def health(db: DBSession = Depends(get_db)):
 @app.post("/api/auth/register", response_model=schemas.RegisterResponse)
 def register(request: schemas.RegisterRequest, db: DBSession = Depends(get_db)):
     email = request.email.strip().lower()
-    user = models.User(name=request.name.strip(), email=email, password_hash=hash_password(request.password))
     try:
-        db.add(user); db.commit()
+        db.execute(
+            text("SELECT public.create_auth_user(:name, :email, :password_hash)"),
+            {"name": request.name.strip(), "email": email, "password_hash": hash_password(request.password)},
+        )
+        db.commit()
     except IntegrityError:
         db.rollback()
     return schemas.RegisterResponse(message="If an account can be created with these details, it is ready. Sign in to continue.")
