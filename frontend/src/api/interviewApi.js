@@ -1,8 +1,4 @@
-const API_ROOT = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
-const authHeaders = () => {
-  const token = localStorage.getItem("interview_token");
-  return token ? { Authorization: `Bearer ${token}` } : {};
-};
+const API_ROOT = "";
 
 function errorMessage(body, status) {
   const detail = body?.error ?? body?.detail;
@@ -25,10 +21,11 @@ async function handle(res) {
   return body;
 }
 async function request(path, options = {}) {
-  return handle(await fetch(`${API_ROOT}${path}`, { ...options, headers: { ...authHeaders(), ...options.headers } }));
+  return handle(await fetch(`${API_ROOT}${path}`, { ...options, credentials: "include", headers: { ...options.headers } }));
 }
 export const register = (data) => request("/api/auth/register", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
 export const login = (data) => request("/api/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
+export const logout = () => request("/api/auth/logout", { method: "POST" });
 export const createSession = (data) => request("/api/sessions", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
 export const getQuestions = (id) => request(`/api/sessions/${id}/questions`);
 export const getResumePoint = (id) => request(`/api/sessions/${id}/resume`);

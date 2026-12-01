@@ -11,7 +11,6 @@ class LoginRequest(BaseModel):
     password: str
 
 class AuthResponse(BaseModel):
-    token: str
     name: str
 
 class UpdateProfileRequest(BaseModel):

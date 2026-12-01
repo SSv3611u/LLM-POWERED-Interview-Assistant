@@ -87,6 +87,7 @@ export default function SetupForm({ onStart, loading }) {
 
       <div className="field">
         <label htmlFor="resume-upload">Upload Resume (PDF or Word) <span aria-hidden="true">*</span></label>
+        <div className="hint">Your resume and interview answers are processed by Groq AI to generate questions and feedback. Speech recordings are sent for transcription. Avoid uploading sensitive personal details.</div>
         <div className="upload-row"><label className="file-button">{extracting ? 'Analyzing resume...' : resumeFileName ? 'Replace resume' : 'Choose resume file'}<input id="resume-upload" type="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" onChange={handleResumeUpload} disabled={extracting} required={!resumeSummary} /></label></div>
         <div className="hint" role="status">{resumeFileName ? `${resumeFileName} analyzed. Questions will be based on its projects, skills, and experience.` : 'Upload a text-based PDF or Word .docx resume to continue. Scanned image-only PDFs may not contain extractable text.'}</div>
         {uploadError && <div className="voice-status" role="alert">{uploadError}</div>}

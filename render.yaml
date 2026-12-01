@@ -14,5 +14,9 @@ services:
         value: https://api.groq.com/openai/v1/chat/completions
       - key: GROQ_MODEL
         value: openai/gpt-oss-120b
+      - key: AUTH_SECRET
+        generateValue: true
+      - key: COOKIE_SECURE
+        value: "true"
       - key: ALLOWED_ORIGINS
         sync: false

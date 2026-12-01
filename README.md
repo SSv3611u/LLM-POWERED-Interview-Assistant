@@ -123,11 +123,13 @@ Create a `.env` file inside the **backend** folder.
 GROQ_API_KEY=your_api_key
 GROQ_API_URL=https://api.groq.com/openai/v1/chat/completions
 GROQ_MODEL=openai/gpt-oss-120b
-AUTH_SECRET=replace-with-a-long-random-secret-before-deployment
+AUTH_SECRET=generate-a-random-secret-of-at-least-32-characters
 DATABASE_URL=postgresql+psycopg://postgres:<database-password>@<supabase-host>:5432/postgres?sslmode=require
 ```
 
-Copy `backend/.env.example` and set `DATABASE_URL` to the connection string from your Supabase project's **Connect** dialog. Keep the database password private and configure the same variable as a secret in Render for the deployed backend.
+Copy `backend/.env.example` and set `DATABASE_URL` to the connection string from your Supabase project's **Connect** dialog. Set `AUTH_SECRET` to at least 32 cryptographically random characters and keep all secrets private. In production, Render must provide `AUTH_SECRET` and `COOKIE_SECURE=true`.
+
+Authentication uses short-lived, HTTP-only cookies; the frontend proxies `/api` requests through its own origin. The backend applies in-memory endpoint rate limits, so use a shared Redis-compatible store before scaling to multiple backend instances. Resume text and answers are sent to Groq AI for question generation and feedback; speech recordings are sent for transcription.
 
 ### Start Backend
 

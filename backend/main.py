@@ -3,20 +3,24 @@ load_dotenv()
 
 import io
 import os
+import time
 import zipfile
 import xml.etree.ElementTree as ET
+from collections import deque
 from typing import List
 
-from fastapi import Depends, FastAPI, File, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, File, HTTPException, Request, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pypdf import PdfReader
+from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as DBSession
 
 import interview_service
 import models
 import schemas
-from auth import create_token, current_user, hash_password, verify_password
+from auth import AUTH_COOKIE_NAME, create_token, current_user, hash_password, verify_password
 from database import Base, engine, get_db
 from grok_service import GroqServiceError
 
@@ -24,6 +28,57 @@ Base.metadata.create_all(bind=engine)
 app = FastAPI(title="Interview Prep Assistant API", version="3.0.0")
 allow_origins = ["http://localhost:5173", "http://127.0.0.1:5173"] + [x.strip() for x in os.getenv("ALLOWED_ORIGINS", "").split(",") if x.strip()]
 app.add_middleware(CORSMiddleware, allow_origins=allow_origins, allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
+
+_rate_buckets: dict[str, deque[float]] = {}
+_request_count = 0
+
+def _rate_policy(path: str, method: str):
+    if method != "POST" or not path.startswith("/api/"):
+        return None
+    if path == "/api/auth/login": return "login", 10, 900
+    if path == "/api/auth/register": return "register", 5, 3600
+    if path == "/api/sessions": return "session-create", 10, 3600
+    if path == "/api/resume/extract": return "resume", 20, 3600
+    if path == "/api/speech/transcribe": return "transcribe", 20, 3600
+    if path.endswith("/answers"): return "answer-evaluation", 30, 3600
+    return "api", 120, 60
+
+@app.middleware("http")
+async def rate_limit_requests(request: Request, call_next):
+    global _request_count
+    policy = _rate_policy(request.url.path, request.method)
+    if policy:
+        scope, limit, window = policy
+        forwarded = request.headers.get("x-forwarded-for", "")
+        client_ip = forwarded.split(",")[-1].strip() if forwarded else ""
+        client_ip = client_ip or (request.client.host if request.client else "unknown")
+        key = f"{scope}:{client_ip}"
+        now = time.monotonic()
+        hits = _rate_buckets.setdefault(key, deque())
+        while hits and now - hits[0] >= window:
+            hits.popleft()
+        if len(hits) >= limit:
+            retry_after = max(1, int(window - (now - hits[0])))
+            return JSONResponse(status_code=429, content={"detail": "Too many requests. Please wait and try again."}, headers={"Retry-After": str(retry_after)})
+        hits.append(now)
+        _request_count += 1
+        if _request_count % 1000 == 0:
+            for bucket_key, bucket_hits in list(_rate_buckets.items()):
+                if not bucket_hits or now - bucket_hits[-1] > 3600:
+                    _rate_buckets.pop(bucket_key, None)
+    return await call_next(request)
+
+def _issue_auth_cookie(response: Response, user: models.User) -> schemas.AuthResponse:
+    response.set_cookie(
+        key=AUTH_COOKIE_NAME,
+        value=create_token(user.id),
+        max_age=12 * 60 * 60,
+        httponly=True,
+        secure=os.getenv("COOKIE_SECURE", "true").strip().lower() == "true",
+        samesite="lax",
+        path="/",
+    )
+    return schemas.AuthResponse(name=user.name)
 
 @app.exception_handler(GroqServiceError)
 async def ai_error(_, exc): return JSONResponse(status_code=502, content={"success": False, "error": str(exc)})
@@ -41,18 +96,26 @@ def home(): return {"message": "Interview Prep Assistant API", "status": "runnin
 def health(): return {"status": "healthy"}
 
 @app.post("/api/auth/register", response_model=schemas.AuthResponse)
-def register(request: schemas.RegisterRequest, db: DBSession = Depends(get_db)):
+def register(request: schemas.RegisterRequest, response: Response, db: DBSession = Depends(get_db)):
     email = request.email.strip().lower()
-    if db.query(models.User).filter_by(email=email).first(): raise ValueError("An account already exists for this email.")
     user = models.User(name=request.name.strip(), email=email, password_hash=hash_password(request.password))
-    db.add(user); db.commit(); db.refresh(user)
-    return schemas.AuthResponse(token=create_token(user.id), name=user.name)
+    try:
+        db.add(user); db.commit(); db.refresh(user)
+    except IntegrityError as exc:
+        db.rollback()
+        raise ValueError("An account already exists for this email.") from exc
+    return _issue_auth_cookie(response, user)
 
 @app.post("/api/auth/login", response_model=schemas.AuthResponse)
-def login(request: schemas.LoginRequest, db: DBSession = Depends(get_db)):
-    user = db.query(models.User).filter_by(email=request.email.strip().lower()).first()
-    if not user or not verify_password(request.password, user.password_hash): raise HTTPException(status_code=401, detail="Invalid email or password.")
-    return schemas.AuthResponse(token=create_token(user.id), name=user.name)
+def login(request: schemas.LoginRequest, response: Response, db: DBSession = Depends(get_db)):
+    user_row = db.execute(text("SELECT id, name, password_hash FROM public.lookup_auth_user(:email)"), {"email": request.email.strip().lower()}).mappings().first()
+    if not user_row or not verify_password(request.password, user_row["password_hash"]): raise HTTPException(status_code=401, detail="Invalid email or password.")
+    return _issue_auth_cookie(response, models.User(id=user_row["id"], name=user_row["name"]))
+
+@app.post("/api/auth/logout")
+def logout(response: Response):
+    response.delete_cookie(key=AUTH_COOKIE_NAME, path="/", httponly=True, secure=os.getenv("COOKIE_SECURE", "true").strip().lower() == "true", samesite="lax")
+    return {"success": True}
 
 @app.get("/api/profile", response_model=schemas.ProfileResponse)
 def get_profile(db: DBSession = Depends(get_db), user: models.User = Depends(current_user)):
