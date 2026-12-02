@@ -59,7 +59,7 @@ export default function SetupForm({ onStart, loading }) {
   return (
     <form className="card" onSubmit={handleSubmit}>
       <div className="field">
-        <label htmlFor="target-role">Target Role (optional)</label>
+        <label htmlFor="target-role">Target Role</label>
         <input
           id="target-role"
           type="text"
@@ -70,7 +70,7 @@ export default function SetupForm({ onStart, loading }) {
       </div>
 
       <div className="field">
-        <label htmlFor="tech-stack">Tech Stack / Skills (optional)</label>
+        <label htmlFor="tech-stack">Tech Stack / Skills</label>
         <input
           id="tech-stack"
           type="text"
