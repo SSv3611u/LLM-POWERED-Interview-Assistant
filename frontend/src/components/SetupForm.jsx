@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { extractResume } from '../api/interviewApi.js'
 
 export default function SetupForm({ onStart, loading }) {
+  const [targetRole, setTargetRole] = useState('')
+  const [techStack, setTechStack] = useState('')
   const [resumeSummary, setResumeSummary] = useState('')
   const [resumeFileName, setResumeFileName] = useState('')
   const [numberOfQuestions, setNumberOfQuestions] = useState(5)
@@ -43,16 +45,42 @@ export default function SetupForm({ onStart, loading }) {
   function handleSubmit(e) {
     e.preventDefault()
 
-    onStart({
+    const sessionOptions = {
       resumeSummary,
       numberOfQuestions: Number(numberOfQuestions),
       practiceMode,
       difficulty,
-    })
+    }
+    if (targetRole.trim()) sessionOptions.targetRole = targetRole.trim()
+    if (techStack.trim()) sessionOptions.techStack = techStack.trim()
+    onStart(sessionOptions)
   }
 
   return (
     <form className="card" onSubmit={handleSubmit}>
+      <div className="field">
+        <label htmlFor="target-role">Target Role (optional)</label>
+        <input
+          id="target-role"
+          type="text"
+          placeholder="e.g. AI Engineer or Java Developer"
+          value={targetRole}
+          onChange={(e) => setTargetRole(e.target.value)}
+        />
+      </div>
+
+      <div className="field">
+        <label htmlFor="tech-stack">Tech Stack / Skills (optional)</label>
+        <input
+          id="tech-stack"
+          type="text"
+          placeholder="e.g. Java, Spring Boot, React"
+          value={techStack}
+          onChange={(e) => setTechStack(e.target.value)}
+        />
+        <div className="hint">Leave these blank to let the interview focus on your uploaded resume.</div>
+      </div>
+
       <div className="field">
         <label htmlFor="resume-upload">Upload Resume (PDF or Word) <span aria-hidden="true">*</span></label>
         <div className="hint">Your resume and interview answers are processed by Groq AI to generate questions and feedback. Speech recordings are sent for transcription. Avoid uploading sensitive personal details.</div>

@@ -1,5 +1,5 @@
 from typing import List, Optional
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, field_validator
 
 class RegisterRequest(BaseModel):
     name: str = Field(..., min_length=2, max_length=100)
@@ -33,6 +33,13 @@ class CreateSessionRequest(BaseModel):
     numberOfQuestions: int = Field(default=5, ge=3, le=15)
     practiceMode: str = Field(default="Mixed", pattern="^(Mixed|Technical|Behavioral|Rapid Fire)$")
     difficulty: str = Field(default="Adaptive", pattern="^(Adaptive|Easy|Medium|Hard)$")
+
+    @field_validator("targetRole", "techStack", mode="before")
+    @classmethod
+    def normalize_optional_context(cls, value):
+        if isinstance(value, str):
+            return value.strip() or None
+        return value
 
 class SubmitAnswerRequest(BaseModel):
     answerText: str = Field(..., min_length=5, max_length=10000)

@@ -46,6 +46,16 @@ def test_resume_only_session_request_is_valid():
     assert request.techStack is None
 
 
+def test_blank_optional_context_is_treated_as_resume_only():
+    request = interview_service.schemas.CreateSessionRequest(
+        targetRole="  ",
+        techStack="   ",
+        resumeSummary="Built an inventory service using Python and PostgreSQL.",
+    )
+    assert request.targetRole is None
+    assert request.techStack is None
+
+
 def test_resume_only_first_question_uses_resume_context(monkeypatch):
     request = interview_service.schemas.CreateSessionRequest(
         resumeSummary="Built an inventory service using Python and PostgreSQL.",
