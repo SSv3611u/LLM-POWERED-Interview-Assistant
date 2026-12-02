@@ -1,5 +1,5 @@
 from typing import List, Optional
-from pydantic import BaseModel, EmailStr, Field, field_validator
+from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
 
 class RegisterRequest(BaseModel):
     name: str = Field(..., min_length=2, max_length=100)
@@ -29,9 +29,9 @@ class ProfileResponse(BaseModel):
 class CreateSessionRequest(BaseModel):
     targetRole: Optional[str] = Field(default=None, min_length=2, max_length=100)
     techStack: Optional[str] = Field(default=None, max_length=1000)
-    resumeSummary: str = Field(..., min_length=20, max_length=12000)
+    resumeSummary: Optional[str] = Field(default=None, min_length=20, max_length=12000)
     numberOfQuestions: int = Field(default=5, ge=3, le=15)
-    practiceMode: str = Field(default="Mixed", pattern="^(Mixed|Technical|Behavioral|Rapid Fire)$")
+    practiceMode: str = Field(default="Mixed", pattern="^(Mixed|Technical|Behavioral|Rapid Fire|Resume Based)$")
     difficulty: str = Field(default="Adaptive", pattern="^(Adaptive|Easy|Medium|Hard)$")
 
     @field_validator("targetRole", "techStack", mode="before")
@@ -40,6 +40,15 @@ class CreateSessionRequest(BaseModel):
         if isinstance(value, str):
             return value.strip() or None
         return value
+
+    @model_validator(mode="after")
+    def validate_practice_context(self):
+        if self.practiceMode == "Resume Based":
+            if not self.resumeSummary:
+                raise ValueError("Upload a résumé to start a résumé-based interview.")
+        elif not self.targetRole or not self.techStack:
+            raise ValueError("Target role and tech stack / skills are required for this practice mode.")
+        return self
 
 class SubmitAnswerRequest(BaseModel):
     answerText: str = Field(..., min_length=5, max_length=10000)
