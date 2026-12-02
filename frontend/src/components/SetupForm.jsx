@@ -2,8 +2,6 @@ import { useState } from 'react'
 import { extractResume } from '../api/interviewApi.js'
 
 export default function SetupForm({ onStart, loading }) {
-  const [targetRole, setTargetRole] = useState('')
-  const [techStack, setTechStack] = useState('')
   const [resumeSummary, setResumeSummary] = useState('')
   const [resumeFileName, setResumeFileName] = useState('')
   const [numberOfQuestions, setNumberOfQuestions] = useState(5)
@@ -46,8 +44,6 @@ export default function SetupForm({ onStart, loading }) {
     e.preventDefault()
 
     onStart({
-      targetRole,
-      techStack,
       resumeSummary,
       numberOfQuestions: Number(numberOfQuestions),
       practiceMode,
@@ -58,38 +54,10 @@ export default function SetupForm({ onStart, loading }) {
   return (
     <form className="card" onSubmit={handleSubmit}>
       <div className="field">
-        <label>Target Role</label>
-
-        <input
-          type="text"
-          placeholder="e.g. AI Engineer, Java Developer, Full Stack Developer"
-          value={targetRole}
-          onChange={(e) => setTargetRole(e.target.value)}
-          required
-        />
-      </div>
-
-      <div className="field">
-        <label>Tech Stack / Skills</label>
-
-        <input
-          type="text"
-          placeholder="e.g. Java, Spring Boot, React, MySQL, DSA"
-          value={techStack}
-          onChange={(e) => setTechStack(e.target.value)}
-          required
-        />
-
-        <div className="hint">
-          Enter your skills separated by commas.
-        </div>
-      </div>
-
-      <div className="field">
         <label htmlFor="resume-upload">Upload Resume (PDF or Word) <span aria-hidden="true">*</span></label>
         <div className="hint">Your resume and interview answers are processed by Groq AI to generate questions and feedback. Speech recordings are sent for transcription. Avoid uploading sensitive personal details.</div>
         <div className="upload-row"><label className="file-button">{extracting ? 'Analyzing resume...' : resumeFileName ? 'Replace resume' : 'Choose resume file'}<input id="resume-upload" type="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" onChange={handleResumeUpload} disabled={extracting} required={!resumeSummary} /></label></div>
-        <div className="hint" role="status">{resumeFileName ? `${resumeFileName} analyzed. Questions will be based on its projects, skills, and experience.` : 'Upload a text-based PDF or Word .docx resume to continue. Scanned image-only PDFs may not contain extractable text.'}</div>
+        <div className="hint" role="status">{resumeFileName ? `${resumeFileName} analyzed. Questions will be based on its experience, projects, skills, and achievements.` : 'Upload a text-based PDF or Word .docx resume to start. Scanned image-only PDFs may not contain extractable text.'}</div>
         {uploadError && <div className="voice-status" role="alert">{uploadError}</div>}
       </div>
 

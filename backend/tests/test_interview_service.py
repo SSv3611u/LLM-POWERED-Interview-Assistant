@@ -36,3 +36,23 @@ def test_json_rejects_non_object_response():
         assert "JSON object" in str(exc)
     else:
         raise AssertionError("Non-object JSON should be rejected")
+
+
+def test_resume_only_session_request_is_valid():
+    request = interview_service.schemas.CreateSessionRequest(
+        resumeSummary="Built an inventory service using Python and PostgreSQL.",
+    )
+    assert request.targetRole is None
+    assert request.techStack is None
+
+
+def test_resume_only_first_question_uses_resume_context(monkeypatch):
+    request = interview_service.schemas.CreateSessionRequest(
+        resumeSummary="Built an inventory service using Python and PostgreSQL.",
+    )
+    prompts = []
+    monkeypatch.setattr(interview_service.groq_service, "chat", lambda _system, prompt: prompts.append(prompt) or '{"question":"How did you design the inventory service?"}')
+    result = interview_service._first_question(request)
+    assert "Built an inventory service using Python and PostgreSQL." in prompts[0]
+    assert "Infer a suitable interview role from the résumé only" in prompts[0]
+    assert "How did you design the inventory service?" == result["question"]

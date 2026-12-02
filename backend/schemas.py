@@ -27,8 +27,8 @@ class ProfileResponse(BaseModel):
     averageScore: float
 
 class CreateSessionRequest(BaseModel):
-    targetRole: str = Field(..., min_length=2, max_length=100)
-    techStack: str = Field(..., min_length=2)
+    targetRole: Optional[str] = Field(default=None, min_length=2, max_length=100)
+    techStack: Optional[str] = Field(default=None, max_length=1000)
     resumeSummary: str = Field(..., min_length=20, max_length=12000)
     numberOfQuestions: int = Field(default=5, ge=3, le=15)
     practiceMode: str = Field(default="Mixed", pattern="^(Mixed|Technical|Behavioral|Rapid Fire)$")
