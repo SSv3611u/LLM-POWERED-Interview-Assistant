@@ -22,9 +22,15 @@ def enabled():
     return os.getenv("EMAIL_VERIFICATION_ENABLED", "false").lower() == "true"
 
 
-def require_config():
-    if not enabled() or not all(os.getenv(k, "").strip() for k in ("RESEND_API_KEY", "RESEND_FROM_EMAIL")):
+def delivery_config():
+    provider = os.getenv("EMAIL_PROVIDER", "resend").strip().lower()
+    if provider not in {"resend", "brevo"}:
         raise HTTPException(503, "Email verification is temporarily unavailable.")
+    key = os.getenv(provider.upper() + "_API_KEY", "").strip()
+    sender = os.getenv(provider.upper() + "_FROM_EMAIL", "").strip()
+    if not enabled() or not key or not sender:
+        raise HTTPException(503, "Email verification is temporarily unavailable.")
+    return provider, key, sender
 
 
 def digest(value):
@@ -43,24 +49,34 @@ def deliver(email, purpose, code):
     action = "verify your email" if purpose == "register" else "reset your password"
     message = (f"Use {code} to {action} for Interview Prep Assistant. "
                "It expires in 5 minutes. Never share this code. If you did not request it, ignore this email.")
+    provider, key, sender = delivery_config()
+    subject = "Interview Prep Assistant \u2014 " + action.capitalize()
+    html = (f"<h2>Interview Prep Assistant</h2><p>Use this code to {action}.</p>"
+            f"<p style='font-size:30px;letter-spacing:5px'><strong>{code}</strong></p>"
+            "<p>Expires in 5 minutes. Never share this code.</p>"
+            "<p>If you did not request this, ignore this email.</p>")
+    if provider == "brevo":
+        url = "https://api.brevo.com/v3/smtp/email"
+        headers = {"api-key": key}
+        body = {
+            "sender": {"name": "Interview Prep Assistant", "email": sender},
+            "to": [{"email": email}], "subject": subject,
+            "textContent": message, "htmlContent": html,
+        }
+    else:
+        url = "https://api.resend.com/emails"
+        headers = {"Authorization": "Bearer " + key}
+        body = {"from": sender, "to": [email], "subject": subject, "text": message, "html": html}
     try:
-        response = httpx.post("https://api.resend.com/emails", timeout=10,
-            headers={"Authorization": "Bearer " + os.environ["RESEND_API_KEY"].strip()},
-            json={"from": os.environ["RESEND_FROM_EMAIL"].strip(), "to": [email],
-                  "subject": "Interview Prep Assistant — " + action.capitalize(),
-                  "text": message,
-                  "html": f"<h2>Interview Prep Assistant</h2><p>Use this code to {action}.</p>"
-                          f"<p style='font-size:30px;letter-spacing:5px'><strong>{code}</strong></p>"
-                          "<p>Expires in 5 minutes. Never share this code.</p>"
-                          "<p>If you did not request this, ignore this email.</p>"})
+        response = httpx.post(url, timeout=10, headers=headers, json=body)
         response.raise_for_status()
     except httpx.HTTPError as exc:
-        logger.error("Resend delivery failed (%s, status %s)", type(exc).__name__,
+        logger.error("%s delivery failed (%s, status %s)", provider, type(exc).__name__,
                      getattr(getattr(exc, "response", None), "status_code", "unavailable"))
 
 
 def request_code(db, email, purpose, tasks):
-    require_config()
+    delivery_config()
     existing = db.execute(text("SELECT id FROM public.lookup_auth_user(:email)"), {"email": email}).scalar()
     if bool(existing) != (purpose == "reset"):
         return {"message": NOTICE}
@@ -103,7 +119,7 @@ def mark_verified(db, user_id):
 
 
 def reset_password(db, email, code, password):
-    require_config()
+    delivery_config()
     consume(db, email, "reset", code)
     uid = db.execute(text("SELECT id FROM public.lookup_auth_user(:email)"), {"email": email}).scalar()
     if not uid:

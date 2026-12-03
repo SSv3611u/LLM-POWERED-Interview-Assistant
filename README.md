@@ -70,8 +70,10 @@ Render hosts the backend and Vercel hosts the frontend. Configure `DATABASE_URL`
 The rollout switch defaults to off so an existing deployment can continue serving sign-ins before the migration and sender are ready. While off, registration uses the original flow and password recovery is hidden.
 
 1. Apply Alembic revision `20261203_a3` with the migration connection. Alternatively, if the current revision is `20261201_a2`, run [the equivalent SQL](backend/email_verification_upgrade.sql) once in the Supabase SQL Editor.
-2. Verify a sending domain in Resend and create a sending-only API key. Set `RESEND_API_KEY` and `RESEND_FROM_EMAIL` (an address on that domain) on the Render backend.
-3. Set `EMAIL_VERIFICATION_ENABLED=true` on Render and deploy. Check that `GET /api/auth/options` reports true. Test delivery with a mailbox you control. Check Render logs and Resend delivery events if mail does not arrive.
+2. Configure one delivery provider on the Render backend. Keep keys out of frontend settings.
+   - For Brevo, verify an individual sender and confirm transactional sending is active. Set `EMAIL_PROVIDER=brevo`, `BREVO_API_KEY` (API key, not SMTP credentials), and `BREVO_FROM_EMAIL` (the verified address). Brevo may rewrite free mailbox sender addresses.
+   - For Resend, verify a sending domain and set `EMAIL_PROVIDER=resend`, `RESEND_API_KEY` and `RESEND_FROM_EMAIL`.
+3. Set `EMAIL_VERIFICATION_ENABLED=true` on Render and deploy. Check that `GET /api/auth/options` reports true. Test delivery with a mailbox you control. Check Render logs and provider delivery events if mail does not arrive.
 
 New accounts are created only after email confirmation when enabled. Existing users keep their passwords and can sign in normally. Their verification timestamp stays empty until they prove mailbox ownership through recovery. A reset revokes existing sessions. Codes expire after five minutes, allow five attempts, and can be replaced after 60 seconds. Delivery runs in a background task and the request response does not confirm delivery. Expired digests are unusable and replaced on the next request for that mailbox and purpose.
 

@@ -15,6 +15,7 @@ import main
 
 @pytest.fixture
 def configured(monkeypatch):
+    monkeypatch.setenv("EMAIL_PROVIDER", "resend")
     monkeypatch.setenv("EMAIL_VERIFICATION_ENABLED", "true")
     monkeypatch.setenv("RESEND_API_KEY", "test-only")
     monkeypatch.setenv("RESEND_FROM_EMAIL", "test@example.org")
@@ -23,7 +24,7 @@ def configured(monkeypatch):
 def test_missing_sender_does_not_allow_unverified_signup(configured, monkeypatch):
     monkeypatch.delenv("RESEND_FROM_EMAIL")
     with pytest.raises(HTTPException) as exc:
-        codes.require_config()
+        codes.delivery_config()
     assert exc.value.status_code == 503
 
 
@@ -38,6 +39,35 @@ def test_email_template(configured, monkeypatch):
     assert url == "https://api.resend.com/emails"
     assert body["to"] == ["person@example.org"]
     assert all("001234" in body[key] for key in ("html", "text"))
+
+
+def test_brevo_delivery(configured, monkeypatch):
+    monkeypatch.setenv("EMAIL_PROVIDER", "brevo")
+    monkeypatch.setenv("BREVO_API_KEY", "test-brevo")
+    monkeypatch.setenv("BREVO_FROM_EMAIL", "sender@example.org")
+    sent = []
+
+    def post(url, **kwargs):
+        sent.append((url, kwargs))
+        return codes.httpx.Response(201, request=codes.httpx.Request("POST", url))
+
+    monkeypatch.setattr(codes.httpx, "post", post)
+    codes.deliver("person@example.org", "register", "012345")
+    url, options = sent[0]
+    assert url == "https://api.brevo.com/v3/smtp/email"
+    assert options["headers"] == {"api-key": "test-brevo"}
+    body = options["json"]
+    assert body["sender"]["email"] == "sender@example.org"
+    assert body["to"] == [{"email": "person@example.org"}]
+    assert all("012345" in body[key] for key in ("htmlContent", "textContent"))
+
+
+def test_missing_brevo_settings_do_not_fall_back_to_resend(configured, monkeypatch):
+    monkeypatch.setenv("EMAIL_PROVIDER", "brevo")
+    monkeypatch.delenv("BREVO_API_KEY", raising=False)
+    with pytest.raises(HTTPException) as exc:
+        codes.delivery_config()
+    assert exc.value.status_code == 503
 
 
 def test_attempt_limit_and_expiry(monkeypatch):

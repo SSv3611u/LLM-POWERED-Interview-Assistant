@@ -144,7 +144,7 @@ def register(request: schemas.RegisterRequest, db: DBSession = Depends(get_db)):
     email = request.email.strip().lower()
     verify = verification.enabled()
     if verify:
-        verification.require_config()
+        verification.delivery_config()
         if not request.code:
             raise HTTPException(400, "Email verification is required. Refresh the page to request a code.")
         verification.consume(db, email, "register", request.code)
