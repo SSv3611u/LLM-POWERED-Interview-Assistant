@@ -10,45 +10,134 @@ function errorMessage(body, status) {
       .join(". ");
   }
   if (detail && typeof detail === "object") {
-    return detail.message || detail.error || "The request could not be completed.";
+    return (
+      detail.message || detail.error || "The request could not be completed."
+    );
   }
   return `Request failed (${status})`;
 }
 
 async function handle(res) {
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(errorMessage(body, res.status));
+  if (!res.ok)
+    throw Object.assign(new Error(errorMessage(body, res.status)), {
+      status: res.status,
+    });
   return body;
 }
-async function request(path, options = {}) {
-  const requestOptions = { ...options, credentials: "include", headers: { ...options.headers } };
-  const response = await fetch(`${API_ROOT}${path}`, requestOptions);
-  const isAuthRequest = path.startsWith("/api/auth/");
-  if (response.status === 401 && !isAuthRequest) {
-    const refreshed = await fetch(`${API_ROOT}/api/auth/refresh`, { method: "POST", credentials: "include" });
-    if (refreshed.ok) return handle(await fetch(`${API_ROOT}${path}`, requestOptions));
+let refreshPending;
+let generation = 0;
+let identityPending;
+
+async function send(path, options = {}) {
+  const controller = new AbortController();
+  const timer = setTimeout(
+    () => controller.abort(),
+    options.method ? 100000 : 30000,
+  );
+  try {
+    const response = await fetch(API_ROOT + path, {
+      ...options,
+      credentials: "include",
+      signal: controller.signal,
+    });
+    return await handle(response);
+  } catch (error) {
+    if (controller.signal.aborted)
+      throw new Error(
+        "The server took too long. Check your progress before retrying.",
+      );
+    throw error;
+  } finally {
+    clearTimeout(timer);
   }
-  return handle(response);
 }
-export const register = (data) => request("/api/auth/register", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
-export const login = (data) => request("/api/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
+
+async function request(path, options = {}) {
+  const started = generation;
+  try {
+    return await send(path, options);
+  } catch (error) {
+    if (
+      error.status !== 401 ||
+      (path.startsWith("/api/auth/") && path !== "/api/auth/me")
+    )
+      throw error;
+    if (started === generation) {
+      refreshPending ??= send("/api/auth/refresh", { method: "POST" })
+        .then((identity) => {
+          generation++;
+          return identity;
+        })
+        .finally(() => {
+          refreshPending = undefined;
+        });
+      const identity = await refreshPending;
+      if (path === "/api/auth/me") return identity;
+    }
+    return send(path, options);
+  }
+}
+
+export function getIdentity() {
+  identityPending ??= request("/api/auth/me").finally(() => {
+    identityPending = undefined;
+  });
+  return identityPending;
+}
+export const getState = (id) => request(`/api/sessions/${id}/state`);
+export const register = (data) =>
+  request("/api/auth/register", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+export const login = (data) =>
+  request("/api/auth/login", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
 export const logout = () => request("/api/auth/logout", { method: "POST" });
-export const createSession = (data) => request("/api/sessions", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
+export const createSession = (data) =>
+  request("/api/sessions", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
 export const getQuestions = (id) => request(`/api/sessions/${id}/questions`);
 export const getResumePoint = (id) => request(`/api/sessions/${id}/resume`);
-export const submitAnswer = (sessionId, questionId, answerText) => request(`/api/sessions/${sessionId}/questions/${questionId}/answers`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ answerText }) });
+export const submitAnswer = (sessionId, questionId, answerText) =>
+  request(`/api/sessions/${sessionId}/questions/${questionId}/answers`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ answerText }),
+  });
 export const getSummary = (id) => request(`/api/sessions/${id}/summary`);
-export const getHistory = () => request("/api/sessions");
-export const getEvaluationDashboard = () => request("/api/evaluations/dashboard");
+export const getHistory = (offset = 0) =>
+  request(`/api/sessions?limit=5&offset=${offset}`);
+export const getEvaluationDashboard = () =>
+  request("/api/evaluations/dashboard");
 export const getProfile = () => request("/api/profile");
-export const updateProfile = (name) => request("/api/profile", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }) });
-export const saveHumanReview = (data) => request("/api/evaluations", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
+export const updateProfile = (name) =>
+  request("/api/profile", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name }),
+  });
+export const saveHumanReview = (data) =>
+  request("/api/evaluations", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
 export async function extractResume(file) {
-  const form = new FormData(); form.append("file", file);
+  const form = new FormData();
+  form.append("file", file);
   return request("/api/resume/extract", { method: "POST", body: form });
 }
 export async function transcribeSpeech(blob) {
-  const form = new FormData()
-  form.append('file', blob, 'answer.webm')
-  return request('/api/speech/transcribe', { method: 'POST', body: form })
+  const form = new FormData();
+  form.append("file", blob, "answer.webm");
+  return request("/api/speech/transcribe", { method: "POST", body: form });
 }
