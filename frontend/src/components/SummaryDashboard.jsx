@@ -1,5 +1,23 @@
+import { useState } from 'react'
+
 export default function SummaryDashboard({ summary, questions, onRestart, onReview, practiceMode, difficulty }) {
   const questionById = Object.fromEntries(questions.map(q => [q.id, q]))
+
+  const [exporting, setExporting] = useState(false)
+  const [exportError, setExportError] = useState('')
+
+  async function exportPdf() {
+    setExporting(true)
+    setExportError('')
+    try {
+      const { downloadReport } = await import('../sessionReport.js')
+      await downloadReport(summary, questions, practiceMode, difficulty)
+    } catch {
+      setExportError('Could not create the PDF. Please try again.')
+    } finally {
+      setExporting(false)
+    }
+  }
 
   return (
     <div className="card">
@@ -31,12 +49,10 @@ export default function SummaryDashboard({ summary, questions, onRestart, onRevi
       <div className="feedback-panel"><h3>Practice plan</h3><ol>{summary.practicePlan.map(item => <li key={item}>{item}</li>)}</ol></div>
 
       <div className="actions-row">
-        <button className="ghost" onClick={() => {
-          const lines = [`Interview Practice Report`, `Role: ${summary.targetRole}`, `Mode: ${practiceMode}`, `Difficulty: ${difficulty}`, `Score: ${summary.averageScore.toFixed(1)}/10`, `Progress: ${summary.questionsAnswered}/${summary.totalQuestions}`, '', ...summary.feedbackList.flatMap((f, i) => [`Question ${i + 1}: ${questionById[f.questionId]?.questionText || ''}`, `Score: ${f.score}/10`, `Feedback: ${f.feedback}`, `Ideal answer points: ${f.idealAnswerPoints}`, ''])]
-          const blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' })
-          const url = URL.createObjectURL(blob)
-          const link = document.createElement('a'); link.href = url; link.download = `interview-report-${summary.sessionId}.txt`; link.click(); URL.revokeObjectURL(url)
-        }}>Export session report</button>
+        <button className="ghost" disabled={exporting} onClick={exportPdf}>
+          {exporting ? 'Preparing PDF...' : 'Download PDF report'}
+        </button>
+        {exportError && <span role="alert">{exportError}</span>}
         <button className="ghost" onClick={onRestart}>Start a new session</button>
       </div>
     </div>

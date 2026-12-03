@@ -215,10 +215,6 @@ export default function App() {
     setLoading(true);
     setError(null);
     try {
-      if (item.completed) {
-        setError("This interview is already complete.");
-        return;
-      }
       await restoreSession(item.sessionId);
       window.history.replaceState({}, "", `?session=${item.sessionId}`);
     } catch (e) {
@@ -448,15 +444,13 @@ export default function App() {
                 <span>
                   {item.answered ? `${item.averageScore}/10 · ` : ""}
                   {item.answered}/{item.totalQuestions} answered
-                  {!item.completed && (
-                    <button
-                      className="link-button resume-button"
-                      disabled={loading}
-                      onClick={() => handleResume(item)}
-                    >
-                      Resume
-                    </button>
-                  )}
+                  <button
+                    className="link-button resume-button"
+                    disabled={loading}
+                    onClick={() => handleResume(item)}
+                  >
+                    {item.completed ? "View report" : "Resume"}
+                  </button>
                 </span>
                 <div className="score-track">
                   <span
