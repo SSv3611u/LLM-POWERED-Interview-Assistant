@@ -64,3 +64,15 @@ npm run build
 ## Deployment
 
 Render hosts the backend and Vercel hosts the frontend. Configure `DATABASE_URL`, `GROQ_API_KEY`, `AUTH_SECRET`, `COOKIE_SECURE=true`, and `ALLOWED_ORIGINS` in Render. Apply Alembic migrations separately with an admin connection before deploying schema changes. Never put admin/database credentials or provider secrets in frontend variables.
+
+## Email verification and password recovery
+
+The rollout switch defaults to off so an existing deployment can continue serving sign-ins before the migration and sender are ready. While off, registration uses the original flow and password recovery is hidden.
+
+1. Apply Alembic revision `20261203_a3` with the migration connection. Alternatively, if the current revision is `20261201_a2`, run [the equivalent SQL](backend/email_verification_upgrade.sql) once in the Supabase SQL Editor.
+2. Verify a sending domain in Resend and create a sending-only API key. Set `RESEND_API_KEY` and `RESEND_FROM_EMAIL` (an address on that domain) on the Render backend.
+3. Set `EMAIL_VERIFICATION_ENABLED=true` on Render and deploy. Check that `GET /api/auth/options` reports true. Test delivery with a mailbox you control. Check Render logs and Resend delivery events if mail does not arrive.
+
+New accounts are created only after email confirmation when enabled. Existing users keep their passwords and can sign in normally. Their verification timestamp stays empty until they prove mailbox ownership through recovery. A reset revokes existing sessions. Codes expire after five minutes, allow five attempts, and can be replaced after 60 seconds. Delivery runs in a background task and the request response does not confirm delivery. Expired digests are unusable and replaced on the next request for that mailbox and purpose.
+
+For the optional PostgreSQL integration test, point `EMAIL_TEST_DATABASE_URL` at a disposable migrated database with permission to switch to the interview_app role. The test creates a test account and simulates email delivery.

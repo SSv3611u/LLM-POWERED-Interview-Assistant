@@ -7,6 +7,10 @@ from typing import Optional
 def request_policy(path: str, method: str) -> Optional[tuple[str, int, int]]:
     if method != "POST" or not path.startswith("/api/"):
         return None
+    if path == "/api/auth/code":
+        return "email-code", 10, 3600
+    if path == "/api/auth/reset":
+        return "password-reset", 15, 900
     if path == "/api/auth/login":
         return "login", 10, 900
     if path == "/api/auth/register":

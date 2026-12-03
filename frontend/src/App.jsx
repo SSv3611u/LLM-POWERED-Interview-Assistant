@@ -16,7 +16,6 @@ import {
   getProfile,
   updateProfile,
   login,
-  register,
   logout as logoutRequest,
   saveHumanReview,
 } from "./api/interviewApi.js";
@@ -25,7 +24,6 @@ export default function App() {
   const [stage, setStage] = useState("checking");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
-  const [authNotice, setAuthNotice] = useState("");
   const [name, setName] = useState("");
   const [sessionId, setSessionId] = useState(
     () =>
@@ -170,23 +168,9 @@ export default function App() {
       active = false;
     };
   }, [attempt]);
-  async function handleAuth(mode, values) {
-    setLoading(true);
+  async function handleAuth(values) {
     setError(null);
-    setAuthNotice("");
-    try {
-      if (mode === "register") {
-        const result = await register(values);
-        setAuthNotice(result.message);
-        return "registered";
-      }
-      const result = await login(values);
-      await enterWorkspace(result);
-    } catch (e) {
-      setError(e.message);
-    } finally {
-      setLoading(false);
-    }
+    await enterWorkspace(await login(values));
   }
   async function handleStart(values) {
     setLoading(true);
@@ -393,7 +377,7 @@ export default function App() {
         </section>
       )}
       {stage === "auth" && (
-        <AuthForm onSubmit={handleAuth} loading={loading} notice={authNotice} />
+        <AuthForm onSubmit={handleAuth} />
       )}
       {stage === "profile" && profile && (
         <ProfilePanel

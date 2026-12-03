@@ -141,3 +141,14 @@ export async function transcribeSpeech(blob) {
   form.append("file", blob, "answer.webm");
   return request("/api/speech/transcribe", { method: "POST", body: form });
 }
+
+export const authOptions = () => request("/api/auth/options");
+function postAuth(path, data) {
+  return request("/api/auth/" + path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+}
+export const requestCode = (data) => postAuth("code", data);
+export const resetPassword = (data) => postAuth("reset", data);

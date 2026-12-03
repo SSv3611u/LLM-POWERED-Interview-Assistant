@@ -1,7 +1,19 @@
-from typing import List, Optional
+from typing import List, Optional, Literal
 from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
 
+class EmailCodeRequest(BaseModel):
+    email: EmailStr
+    purpose: Literal["register", "reset"]
+
+
+class PasswordResetRequest(BaseModel):
+    email: EmailStr
+    code: str = Field(pattern=r"^[0-9]{6}$")
+    password: str = Field(min_length=8, max_length=128)
+
+
 class RegisterRequest(BaseModel):
+    code: Optional[str] = Field(default=None, pattern=r"^[0-9]{6}$")
     name: str = Field(..., min_length=2, max_length=100)
     email: EmailStr = Field(..., max_length=255)
     password: str = Field(..., min_length=8, max_length=128)

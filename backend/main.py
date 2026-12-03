@@ -9,7 +9,8 @@ import zipfile
 import xml.etree.ElementTree as ET
 from typing import List
 
-from fastapi import Query, Depends, FastAPI, File, HTTPException, Request, Response, UploadFile
+import email_verification as verification
+from fastapi import BackgroundTasks, Query, Depends, FastAPI, File, HTTPException, Request, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pypdf import PdfReader
@@ -123,18 +124,46 @@ def health(db: DBSession = Depends(get_db)):
         logger.exception("Database health check failed")
         raise HTTPException(status_code=503, detail="Database is unavailable.") from exc
 
+@app.get("/api/auth/options")
+def auth_options():
+    return {"emailVerification": verification.enabled()}
+
+
+@app.post("/api/auth/code", response_model=schemas.RegisterResponse)
+def request_email_code(request: schemas.EmailCodeRequest, tasks: BackgroundTasks, db: DBSession = Depends(get_db)):
+    return verification.request_code(db, request.email.strip().lower(), request.purpose, tasks)
+
+
+@app.post("/api/auth/reset", response_model=schemas.RegisterResponse)
+def reset_password(request: schemas.PasswordResetRequest, db: DBSession = Depends(get_db)):
+    return verification.reset_password(db, request.email.strip().lower(), request.code, request.password)
+
+
 @app.post("/api/auth/register", response_model=schemas.RegisterResponse)
 def register(request: schemas.RegisterRequest, db: DBSession = Depends(get_db)):
     email = request.email.strip().lower()
+    verify = verification.enabled()
+    if verify:
+        verification.require_config()
+        if not request.code:
+            raise HTTPException(400, "Email verification is required. Refresh the page to request a code.")
+        verification.consume(db, email, "register", request.code)
     try:
-        db.execute(
+        uid = db.execute(
             text("SELECT public.create_auth_user(:name, :email, :password_hash)"),
             {"name": request.name.strip(), "email": email, "password_hash": hash_password(request.password)},
-        )
+        ).scalar_one()
+        if verify:
+            verification.mark_verified(db, uid)
         db.commit()
     except IntegrityError:
         db.rollback()
+        if verify:
+            raise HTTPException(400, "Could not create this account. Try signing in or resetting your password.")
+    if verify:
+        return schemas.RegisterResponse(message="Email verified. Sign in to continue.")
     return schemas.RegisterResponse(message="If an account can be created with these details, it is ready. Sign in to continue.")
+
 
 @app.post("/api/auth/login", response_model=schemas.AuthResponse)
 def login(request: schemas.LoginRequest, response: Response, db: DBSession = Depends(get_db)):
