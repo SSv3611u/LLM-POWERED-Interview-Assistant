@@ -25,6 +25,7 @@ export default function QuestionCard({
 
   useEffect(() => () => {
     const recorder = recorderRef.current
+    recorderRef.current = null
     if (recorder?.state === 'recording') recorder.stop()
     clearInterval(meterTimerRef.current)
   }, [])
@@ -70,13 +71,11 @@ export default function QuestionCard({
         stream.getTracks().forEach(track => track.stop())
         clearInterval(meterTimerRef.current)
         audioContext.close()
+        if (recorderRef.current !== recorder) return
         setIsListening(false)
         if (!chunksRef.current.length) return
         const recording = new Blob(chunksRef.current, { type: recorder.mimeType || 'audio/webm' })
-        setRecordingUrl(previous => {
-          if (previous) URL.revokeObjectURL(previous)
-          return URL.createObjectURL(recording)
-        })
+        setRecordingUrl(URL.createObjectURL(recording))
         if (peakLevelRef.current < 0.008) { setVoiceMessage('The selected microphone captured almost no sound. Choose another microphone and try again.'); return }
         setVoiceMessage('Transcribing…')
         try {
@@ -106,7 +105,7 @@ export default function QuestionCard({
 
     if (!answerText.trim()) return
 
-    recorderRef.current?.stop()
+    if (recorderRef.current?.state === 'recording') recorderRef.current.stop()
     onSubmit(answerText)
   }
 
@@ -137,7 +136,7 @@ export default function QuestionCard({
               {microphones.length > 1 && <select aria-label="Microphone" value={microphoneId} onChange={event => setMicrophoneId(event.target.value)} disabled={isListening}><option value="">Default microphone</option>{microphones.map((device, index) => <option key={device.deviceId} value={device.deviceId}>{device.label || `Microphone ${index + 1}`}</option>)}</select>}
               <span className="voice-status" aria-live="polite">{isListening ? 'Listening… Speak your answer, then stop dictation.' : voiceMessage}</span>
             </div>
-            {recordingUrl && <div className="answer-playback"><label htmlFor="answer-playback">Play back your recording</label><audio id="answer-playback" controls preload="metadata" src={recordingUrl}>Audio playback is not supported in this browser.</audio></div>}
+            {recordingUrl && <div className="answer-playback"><label htmlFor="answer-playback">Play back your recording</label><audio id="answer-playback" controls preload="metadata" src={recordingUrl} onError={() => setVoiceMessage('This recording could not be played. Try recording again or use another browser.')}>Audio playback is not supported in this browser.</audio></div>}
           </div>
 
           <div className="actions-row">
