@@ -2,13 +2,14 @@ from dotenv import load_dotenv
 load_dotenv()
 
 import io
+from time import perf_counter
 import logging
 import os
 import zipfile
 import xml.etree.ElementTree as ET
 from typing import List
 
-from fastapi import Depends, FastAPI, File, HTTPException, Request, Response, UploadFile
+from fastapi import Query, Depends, FastAPI, File, HTTPException, Request, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pypdf import PdfReader
@@ -56,7 +57,12 @@ async def rate_limit_requests(request: Request, call_next):
         retry_after = _rate_limiter.check(key, limit, window)
         if retry_after is not None:
             return JSONResponse(status_code=429, content={"detail": "Too many requests. Please wait and try again."}, headers={"Retry-After": str(retry_after)})
-    return await call_next(request)
+    start = perf_counter()
+    response = await call_next(request)
+    response.headers["Server-Timing"] = f"app;dur={(perf_counter() - start) * 1000:.1f}"
+    if request.url.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store"
+    return response
 
 def _set_session_cookies(response: Response, user_id: int, session_id: int, refresh_token: str):
     secure = os.getenv("COOKIE_SECURE", "true").strip().lower() == "true"
@@ -89,8 +95,10 @@ def _issue_auth_session(response: Response, user_id: int, name: str, db: DBSessi
     refresh_token = create_refresh_token()
     auth_session = models.AuthSession(user_id=user_id, refresh_token_hash=hash_refresh_token(refresh_token), expires_at=new_refresh_expiry())
     db.add(auth_session)
+    db.flush()
+    session_id = auth_session.id
     db.commit()
-    _set_session_cookies(response, user_id, auth_session.id, refresh_token)
+    _set_session_cookies(response, user_id, session_id, refresh_token)
     return schemas.AuthResponse(name=name)
 
 @app.exception_handler(GroqServiceError)
@@ -157,9 +165,10 @@ def refresh_session(request: Request, response: Response, db: DBSession = Depend
     refresh_token = create_refresh_token()
     auth_session.refresh_token_hash = hash_refresh_token(refresh_token)
     auth_session.expires_at = new_refresh_expiry()
+    user_id, session_id, name = user.id, auth_session.id, user.name
     db.commit()
-    _set_session_cookies(response, user.id, auth_session.id, refresh_token)
-    return schemas.AuthResponse(name=user.name)
+    _set_session_cookies(response, user_id, session_id, refresh_token)
+    return schemas.AuthResponse(name=name)
 
 @app.post("/api/auth/logout")
 def logout(request: Request, response: Response, db: DBSession = Depends(get_db)):
@@ -174,6 +183,11 @@ def logout(request: Request, response: Response, db: DBSession = Depends(get_db)
                 db.commit()
     _clear_session_cookies(response)
     return {"success": True}
+
+@app.get("/api/auth/me", response_model=schemas.AuthResponse)
+def identity(user: models.User = Depends(current_user)):
+    return {"name": user.name}
+
 
 @app.get("/api/profile", response_model=schemas.ProfileResponse)
 def get_profile(db: DBSession = Depends(get_db), user: models.User = Depends(current_user)):
@@ -221,9 +235,10 @@ async def extract_resume(file: UploadFile = File(...), user: models.User = Depen
     return {"text": text[:12000]}
 
 @app.post("/api/speech/transcribe")
-async def transcribe_speech(file: UploadFile = File(...), user: models.User = Depends(current_user)):
+def transcribe_speech(file: UploadFile = File(...), db: DBSession = Depends(get_db), user: models.User = Depends(current_user)):
     _enforce_daily_user_quota(user.id, "speech", 50)
-    content = await file.read()
+    db.rollback()
+    content = file.file.read(20 * 1024 * 1024 + 1)
     if not content:
         raise HTTPException(status_code=400, detail="No audio was recorded.")
     if len(content) > 20 * 1024 * 1024:
@@ -263,12 +278,20 @@ async def transcribe_speech(file: UploadFile = File(...), user: models.User = De
 @app.post("/api/sessions")
 def create_session(request: schemas.CreateSessionRequest, db: DBSession = Depends(get_db), user: models.User = Depends(current_user)):
     _enforce_daily_user_quota(user.id, "llm", 40)
-    session = interview_service.create_session(db, request, user.id)
-    return {"success": True, "sessionId": session.id}
+    user_id = user.id
+    # Release the read transaction while waiting for the model. The next
+    # transaction automatically restores the database user scope.
+    db.rollback()
+    return interview_service.create_session(db, request, user_id)
 
 @app.get("/api/sessions", response_model=List[dict])
-def session_history(db: DBSession = Depends(get_db), user: models.User = Depends(current_user)):
-    return interview_service.history(db, user.id)
+def session_history(limit: int | None = Query(None, ge=1, le=100), offset: int = Query(0, ge=0), db: DBSession = Depends(get_db), user: models.User = Depends(current_user)):
+    return interview_service.history(db, user.id, limit, offset)
+
+
+@app.get("/api/sessions/{session_id}/state")
+def restore_session(session_id: int, db: DBSession = Depends(get_db), user: models.User = Depends(current_user)):
+    return interview_service.restore(db, session_id, user.id)
 
 @app.get("/api/sessions/{session_id}/questions", response_model=List[schemas.QuestionResponse])
 def get_questions(session_id: int, db: DBSession = Depends(get_db), user: models.User = Depends(current_user)):

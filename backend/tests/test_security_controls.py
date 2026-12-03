@@ -31,6 +31,9 @@ def test_user_scope_is_applied_immediately_to_an_open_transaction():
     class FakeSession:
         info = {}
 
+        def in_transaction(self):
+            return True
+
         def execute(self, statement, params):
             self.last_scope = params["user_id"]
 

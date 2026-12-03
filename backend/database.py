@@ -31,6 +31,8 @@ def _apply_user_scope(session, transaction, connection):
 def set_user_scope(session, user_id: int):
     """Set the RLS identity now, including when a query already opened a transaction."""
     session.info["app_user_id"] = user_id
+    if not session.in_transaction():
+        return  # after_begin applies the scope on the next transaction.
     session.execute(text("SELECT set_config('app.user_id', :user_id, true)"), {"user_id": str(user_id)})
 
 def get_db():

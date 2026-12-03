@@ -43,6 +43,8 @@ class CreateSessionRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_practice_context(self):
+        if "practiceMode" not in self.model_fields_set and self.resumeSummary and not (self.targetRole or self.techStack):
+            self.practiceMode = "Resume Based"
         if self.practiceMode == "Resume Based":
             if not self.resumeSummary:
                 raise ValueError("Upload a résumé to start a résumé-based interview.")

@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 
 import jwt
 from fastapi import Depends, HTTPException, Request
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, load_only
 
 import models
 from database import get_db, set_user_scope
@@ -101,8 +101,12 @@ def current_user(request: Request, db: Session = Depends(get_db)) -> models.User
         raise HTTPException(status_code=401, detail="Sign in is required.")
     user_id, session_id = read_access_token(token)
     set_user_scope(db, user_id)
-    user = db.get(models.User, user_id)
-    auth_session = db.get(models.AuthSession, session_id)
-    if not user or not auth_session or auth_session.user_id != user_id or auth_session.revoked_at or auth_session.expires_at <= utcnow_naive():
+    auth = models.AuthSession
+    user = (db.query(models.User)
+            .options(load_only(models.User.id, models.User.name))
+            .join(auth, auth.user_id == models.User.id)
+            .filter(models.User.id == user_id, auth.id == session_id,
+                    auth.revoked_at.is_(None), auth.expires_at > utcnow_naive()).one_or_none())
+    if not user:
         raise HTTPException(status_code=401, detail="Your session has expired. Please sign in again.")
     return user

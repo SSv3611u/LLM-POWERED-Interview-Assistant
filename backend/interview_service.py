@@ -3,6 +3,7 @@ import math
 from collections import defaultdict
 from typing import Optional
 
+from sqlalchemy import case, func
 from sqlalchemy.orm import Session as DBSession, selectinload
 
 import groq_service
@@ -104,7 +105,7 @@ def _create_question(db: DBSession, session: models.InterviewSession, order: int
 
 def _first_question(request: schemas.CreateSessionRequest) -> dict:
     resume_based = request.practiceMode == "Resume Based"
-    target_role = request.targetRole.strip() if request.targetRole else "Infer context only from the résumé"
+    target_role = request.targetRole.strip() if request.targetRole else "Infer a suitable interview role from the résumé only"
     tech_stack = request.techStack.strip() if request.techStack else "Use details explicitly mentioned in the résumé"
     resume_context = (request.resumeSummary or "None")[:8000]
     resume_instruction = (
@@ -123,16 +124,18 @@ Return {{"question":"...","category":"DSA|Core CS|Tech Stack|System Design|Behav
     return _ai_json("You create safe, role-specific interview questions. Return valid JSON only.", prompt, _validate_question_payload)
 
 
-def create_session(db: DBSession, request: schemas.CreateSessionRequest, user_id: Optional[int] = None) -> models.InterviewSession:
+def create_session(db: DBSession, request: schemas.CreateSessionRequest, user_id: Optional[int] = None):
+    first = _first_question(request)
     starting_difficulty = request.difficulty if request.difficulty != "Adaptive" else "Medium"
     session = models.InterviewSession(user_id=user_id, target_role=(request.targetRole or "Resume-Based Interview").strip(), tech_stack=(request.techStack or "Skills identified from uploaded résumé").strip(), resume_summary=request.resumeSummary, number_of_questions=request.numberOfQuestions, current_difficulty=starting_difficulty, difficulty_mode=request.difficulty, practice_mode=request.practiceMode)
-    db.add(session)
-    db.flush()
     try:
-        _create_question(db, session, 0, _first_question(request))
+        db.add(session)
+        db.flush()
+        question = _create_question(db, session, 0, first)
+        db.flush()
+        result = {"success": True, "sessionId": session.id, "firstQuestion": _question_response(question)}
         db.commit()
-        db.refresh(session)
-        return session
+        return result
     except Exception:
         db.rollback()
         raise
@@ -177,6 +180,8 @@ For nextQuestion, ask a different focused question. {next_question_instruction} 
     previous_questions = db.query(models.Question.question_text).filter_by(session_id=session_id).order_by(models.Question.order_index).all()
     previous_text = "\n".join(f"- {row[0]}" for row in previous_questions)
     prompt += f"\nEarlier questions in this interview (avoid repeating or lightly rephrasing them):\n{previous_text}"
+    # All work so far was read-only. Release the connection during inference.
+    db.rollback()
     parsed = _ai_json(system, prompt, lambda payload: _validate_evaluation_payload(payload, has_next))
     rubric_raw = parsed.get("rubric", {})
     rubric = {key: _score(rubric_raw.get(key)) for key in ("correctness", "depth", "communication", "relevance")}
@@ -190,10 +195,10 @@ For nextQuestion, ask a different focused question. {next_question_instruction} 
         rolling_scores = [row[0] for row in reversed(recent_scores)] + [score]
         session.current_difficulty = _next_difficulty(rolling_scores) if session.difficulty_mode == "Adaptive" else session.difficulty_mode
         next_question = _create_question(db, session, question.order_index + 1, parsed.get("nextQuestion") or {})
+    db.flush()
+    result = schemas.FeedbackResponse(questionId=question_id, answerId=answer.id, score=score, feedback=answer.feedback, idealAnswerPoints=answer.ideal_answer_points, rubric=schemas.RubricScore(**rubric), missingConcepts=missing, nextQuestion=_question_response(next_question) if next_question else None)
     db.commit()
-    if next_question:
-        db.refresh(next_question)
-    return schemas.FeedbackResponse(questionId=question.id, answerId=answer.id, score=score, feedback=answer.feedback, idealAnswerPoints=answer.ideal_answer_points, rubric=schemas.RubricScore(**rubric), missingConcepts=missing, nextQuestion=_question_response(next_question) if next_question else None)
+    return result
 
 
 def get_summary(db: DBSession, session_id: int, user_id: Optional[int] = None) -> schemas.SessionSummaryResponse:
@@ -201,6 +206,24 @@ def get_summary(db: DBSession, session_id: int, user_id: Optional[int] = None) -
     if not session or (user_id and session.user_id != user_id):
         raise LookupError(f"Session {session_id} not found.")
     questions = get_questions(db, session_id, user_id)
+    return _summary(session, questions)
+
+
+def restore(db, session_id, user_id):
+    session = db.get(models.InterviewSession, session_id)
+    if not session or session.user_id != user_id:
+        raise LookupError(f"Session {session_id} not found.")
+    questions = get_questions(db, session_id, user_id)
+    return {
+        "questions": [_question_response(q) for q in questions],
+        "currentQuestionId": next((q.id for q in questions if not q.answer), None),
+        "summary": _summary(session, questions),
+        "practiceMode": session.practice_mode,
+        "difficulty": session.difficulty_mode,
+    }
+
+
+def _summary(session, questions):
     feedback_list, skill_scores, skill_missing, practice = [], defaultdict(list), defaultdict(list), []
     for q in questions:
         if not q.answer:
@@ -228,13 +251,21 @@ def get_summary(db: DBSession, session_id: int, user_id: Optional[int] = None) -
     return schemas.SessionSummaryResponse(sessionId=session.id, targetRole=session.target_role, averageScore=average, questionsAnswered=answered, totalQuestions=session.number_of_questions, feedbackList=feedback_list, skillGaps=gaps, practicePlan=practice)
 
 
-def history(db: DBSession, user_id: int):
-    sessions = db.query(models.InterviewSession).options(selectinload(models.InterviewSession.questions).selectinload(models.Question.answer)).filter_by(user_id=user_id).order_by(models.InterviewSession.created_at.desc()).all()
-    result = []
-    for item in sessions:
-        answered = sum(1 for q in item.questions if q.answer)
-        result.append({"sessionId": item.id, "targetRole": item.target_role, "createdAt": item.created_at.isoformat(), "answered": answered, "totalQuestions": item.number_of_questions, "averageScore": round(sum((q.answer.score or 0) for q in item.questions if q.answer) / max(1, answered), 1), "practiceMode": item.practice_mode, "difficulty": item.difficulty_mode, "completed": answered >= item.number_of_questions})
-    return result
+def history(db: DBSession, user_id: int, limit=None, offset=0):
+    S, Q, A = models.InterviewSession, models.Question, models.Answer
+    recent = (db.query(S.id, S.target_role, S.created_at, S.practice_mode, S.difficulty_mode,
+                       S.number_of_questions, func.count().over().label("total"))
+              .filter(S.user_id == user_id).order_by(S.created_at.desc(), S.id.desc())
+              .offset(offset).limit(limit).subquery())
+    c = recent.c
+    rows = (db.query(*c, func.count(A.id).label("answered"), func.sum(A.score).label("points"))
+            .select_from(recent).outerjoin(Q, Q.session_id == c.id).outerjoin(A, A.question_id == Q.id)
+            .group_by(*c).order_by(c.created_at.desc(), c.id.desc()).all())
+    return [{"sessionId": r.id, "targetRole": r.target_role, "createdAt": r.created_at.isoformat(),
+             "answered": r.answered, "totalQuestions": r.number_of_questions, "totalInterviews": r.total,
+             "averageScore": round((r.points or 0) / max(1, r.answered), 1),
+             "practiceMode": r.practice_mode, "difficulty": r.difficulty_mode,
+             "completed": r.answered >= r.number_of_questions} for r in rows]
 
 
 def resume_session(db: DBSession, session_id: int, user_id: int):
@@ -255,22 +286,34 @@ def save_human_review(db: DBSession, user_id: int, request: schemas.HumanReviewR
 
 
 def evaluation_dashboard(db: DBSession, user_id: int) -> schemas.EvaluationDashboard:
-    records = db.query(models.EvaluationRecord).join(models.Answer).join(models.Question).join(models.InterviewSession).filter(models.InterviewSession.user_id == user_id).all()
-    if not records:
+    E, A, Q, S = models.EvaluationRecord, models.Answer, models.Question, models.InterviewSession
+    ai = func.coalesce(A.score, 0)
+    gap = func.abs(ai - E.human_score)
+    count, error, predicted, human, agreed = (
+        db.query(func.count(E.id), func.sum(gap), func.sum(ai), func.sum(E.human_score),
+                 func.sum(case((gap <= 1, 1), else_=0)))
+        .select_from(E).join(A).join(Q).join(S).filter(S.user_id == user_id).one()
+    )
+    if not count:
         return schemas.EvaluationDashboard(reviewedAnswers=0)
-    ai = [record.answer.score or 0 for record in records]; human = [record.human_score for record in records]
-    errors = [abs(a - h) for a, h in zip(ai, human)]
-    return schemas.EvaluationDashboard(reviewedAnswers=len(records), meanAbsoluteError=round(sum(errors)/len(errors), 2), averageAiScore=round(sum(ai)/len(ai), 2), averageHumanScore=round(sum(human)/len(human), 2), agreementRate=round(sum(error <= 1 for error in errors) * 100 / len(errors), 1))
+    return schemas.EvaluationDashboard(
+        reviewedAnswers=count, meanAbsoluteError=round(error / count, 2),
+        averageAiScore=round(predicted / count, 2), averageHumanScore=round(human / count, 2),
+        agreementRate=round(agreed * 100 / count, 1),
+    )
 
 
 def profile(db: DBSession, user: models.User) -> schemas.ProfileResponse:
-    sessions = db.query(models.InterviewSession).options(selectinload(models.InterviewSession.questions).selectinload(models.Question.answer)).filter_by(user_id=user.id).all()
-    answers = [question.answer.score or 0 for session in sessions for question in session.questions if question.answer]
-    completed = sum(1 for session in sessions if session.questions and len([q for q in session.questions if q.answer]) >= session.number_of_questions)
+    S, Q, A = models.InterviewSession, models.Question, models.Answer
+    stats = (db.query(S.number_of_questions.label("required"), func.count(A.id).label("answered"),
+                      func.sum(A.score).label("points"))
+             .select_from(S).outerjoin(Q).outerjoin(A).filter(S.user_id == user.id)
+             .group_by(S.id, S.number_of_questions).subquery().c)
+    completed, answered, points = db.query(
+        func.sum(case((stats.answered >= stats.required, 1), else_=0)),
+        func.sum(stats.answered), func.sum(stats.points)
+    ).one()
     return schemas.ProfileResponse(
-        name=user.name,
-        email=user.email,
-        memberSince=user.created_at.date().isoformat(),
-        interviewsCompleted=completed,
-        averageScore=round(sum(answers) / len(answers), 1) if answers else 0.0,
+        name=user.name, email=user.email, memberSince=user.created_at.date().isoformat(),
+        interviewsCompleted=completed or 0, averageScore=round(float(points or 0) / (int(answered or 0) or 1), 1),
     )
