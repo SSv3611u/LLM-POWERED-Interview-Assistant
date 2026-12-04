@@ -8,7 +8,14 @@ const muted = "#475C71";
 const label = (text) => ({ text, style: "label", headlineLevel: 2 });
 const title = (text) => ({ text, style: "heading", headlineLevel: 1 });
 
-export function sessionReport(summary, questions, mode, difficulty) {
+export function sessionReport(
+  summary,
+  questions,
+  mode,
+  difficulty,
+  cameraReport = null,
+  cameraTips = [],
+) {
   const byId = new Map(questions.map((q) => [q.id, q]));
   const score = summary.averageScore.toFixed(1);
   const id = summary.sessionId;
@@ -110,6 +117,33 @@ export function sessionReport(summary, questions, mode, difficulty) {
       ...(summary.practicePlan.length
         ? [title("Practice plan"), { ol: [...summary.practicePlan] }]
         : []),
+      ...(cameraReport
+        ? [
+            title("Camera practice review"),
+            {
+              text: "Observable camera samples for personal practice only. This does not measure confidence, honesty, emotions, or suitability.",
+              color: muted,
+            },
+            {
+              ul: [
+                "In frame: " + (cameraReport.visiblePercent ?? "N/A") + "%",
+                "Centered: " + (cameraReport.centeredPercent ?? "N/A") + "%",
+                "Upright posture: " +
+                  (cameraReport.uprightPercent ?? "N/A") +
+                  "%",
+                "Shoulders level: " +
+                  (cameraReport.levelShouldersPercent ?? "N/A") +
+                  "%",
+                "Facing camera: " +
+                  (cameraReport.facingCameraPercent ?? "N/A") +
+                  "%",
+              ],
+            },
+            ...(cameraTips.length
+              ? [label("Practice suggestions"), { ul: [...cameraTips] }]
+              : []),
+          ]
+        : []),
       ...summary.feedbackList.flatMap((f, index) => {
         const q = byId.get(f.questionId);
         const rubric = Object.entries(f.rubric || {})
@@ -148,8 +182,22 @@ export function sessionReport(summary, questions, mode, difficulty) {
   };
 }
 
-export function downloadReport(summary, questions, mode, difficulty) {
-  const report = sessionReport(summary, questions, mode, difficulty);
+export function downloadReport(
+  summary,
+  questions,
+  mode,
+  difficulty,
+  cameraReport,
+  cameraTips,
+) {
+  const report = sessionReport(
+    summary,
+    questions,
+    mode,
+    difficulty,
+    cameraReport,
+    cameraTips,
+  );
   return new Promise((resolve) => {
     pdfMake
       .createPdf(report)

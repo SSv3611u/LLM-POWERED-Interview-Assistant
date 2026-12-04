@@ -3,6 +3,7 @@ import AuthForm from "./components/AuthForm.jsx";
 import SetupForm from "./components/SetupForm.jsx";
 import ProgressRail from "./components/ProgressRail.jsx";
 import QuestionCard from "./components/QuestionCard.jsx";
+import CameraCoach from "./components/CameraCoach.jsx";
 import SummaryDashboard from "./components/SummaryDashboard.jsx";
 import ProfilePanel from "./components/ProfilePanel.jsx";
 import {
@@ -34,6 +35,7 @@ export default function App() {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [feedbackByQuestion, setFeedbackByQuestion] = useState({});
   const [summary, setSummary] = useState(null);
+  const [cameraReport, setCameraReport] = useState(null);
   const [history, setHistory] = useState([]);
   const [evaluation, setEvaluation] = useState(null);
   const [profile, setProfile] = useState(null);
@@ -184,6 +186,8 @@ export default function App() {
       setCurrentIndex(0);
       setFeedbackByQuestion({});
       setDraftAnswers({});
+      setSummary(null);
+      setCameraReport(null);
       setSessionSettings({
         practiceMode: values.practiceMode,
         difficulty: values.difficulty,
@@ -255,6 +259,7 @@ export default function App() {
     setFeedbackByQuestion({});
     setDraftAnswers({});
     setSummary(null);
+    setCameraReport(null);
     setError(null);
   }
   async function handleReview(questionId) {
@@ -376,9 +381,7 @@ export default function App() {
           </button>
         </section>
       )}
-      {stage === "auth" && (
-        <AuthForm onSubmit={handleAuth} />
-      )}
+      {stage === "auth" && <AuthForm onSubmit={handleAuth} />}
       {stage === "profile" && profile && (
         <ProfilePanel
           profile={profile}
@@ -472,6 +475,7 @@ export default function App() {
               Save and exit
             </button>
           </div>
+          <CameraCoach onReport={setCameraReport} />
           <ProgressRail
             questions={questions}
             currentIndex={currentIndex}
@@ -511,6 +515,7 @@ export default function App() {
           onReview={handleReview}
           practiceMode={sessionSettings.practiceMode}
           difficulty={sessionSettings.difficulty}
+          cameraReport={cameraReport}
         />
       )}
     </div>
