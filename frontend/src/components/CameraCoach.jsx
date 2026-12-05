@@ -129,7 +129,7 @@ function CameraCoach({ onReport }) {
       setPreview(false);
       setMessage(
         error.name === "NotAllowedError"
-          ? "Camera permission was denied. You can continue without camera coaching."
+          ? "Your browser is blocking camera access for this site. In Brave, open the site controls beside the address bar, set Camera to Allow, then select Start camera coaching again. You can also continue without camera coaching."
           : error.message ||
               "Camera coaching could not start. You can continue without it.",
       );
