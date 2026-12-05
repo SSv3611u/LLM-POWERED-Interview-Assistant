@@ -71,4 +71,4 @@ function cameraTips(report) {
   return tips;
 }
 
-export { assessPose, cameraTips };
+export { assessPose, cameraTips, MODEL, WASM };

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { assessPose } from "../cameraAnalysis.js";
+import { assessPose, MODEL, WASM } from "../cameraAnalysis.js";
 
 function CameraCoach({ onReport }) {
   const videoRef = useRef(null);
