@@ -38,6 +38,20 @@ function assessPose(landmarks) {
   };
 }
 
+function cameraCue(sample) {
+  if (!sample?.visible)
+    return "Move slightly back so your head and both shoulders stay in frame; add front lighting if needed.";
+  if (!sample.centered)
+    return "Recenter yourself in the frame, with the camera close to eye level.";
+  if (!sample.upright)
+    return "Sit comfortably upright and keep your shoulders relaxed.";
+  if (!sample.shouldersLevel)
+    return "Relax your shoulders and keep them level; adjust the camera if it is tilted.";
+  if (!sample.facingCamera)
+    return "Turn toward the camera while speaking; place notes near the lens if helpful.";
+  return "Good framing. Keep a relaxed posture and use natural gestures.";
+}
+
 function cameraTips(report) {
   if (!report?.samples || !report.visiblePercent)
     return [
@@ -71,4 +85,4 @@ function cameraTips(report) {
   return tips;
 }
 
-export { assessPose, cameraTips, MODEL, WASM };
+export { assessPose, cameraCue, cameraTips, MODEL, WASM };

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { assessPose, MODEL, WASM } from "../cameraAnalysis.js";
+import { assessPose, cameraCue, MODEL, WASM } from "../cameraAnalysis.js";
 
 const PHONE_CAMERA = /phone|android|oneplus|mobile|wireless|connected camera/i;
 const LAPTOP_CAMERA = /integrated|built[ -]?in|internal|laptop|webcam|user facing|front camera/i;
@@ -9,6 +9,7 @@ function CameraCoach({ onReport }) {
   const streamRef = useRef(null);
   const landmarkerRef = useRef(null);
   const timerRef = useRef(null);
+  const cueStabilityRef = useRef({ text: "", count: 0 });
   const countersRef = useRef({
     frames: 0,
     visible: 0,
@@ -22,6 +23,7 @@ function CameraCoach({ onReport }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [preview, setPreview] = useState(false);
+  const [liveCue, setLiveCue] = useState("");
   const [cameraDevices, setCameraDevices] = useState([]);
   const [selectedCameraId, setSelectedCameraId] = useState("");
 
@@ -33,6 +35,7 @@ function CameraCoach({ onReport }) {
     if (videoRef.current) videoRef.current.srcObject = null;
     setActive(false);
     setPreview(false);
+    setLiveCue("");
     const c = countersRef.current;
     const rate = (key) =>
       c.visible ? Math.round((c[key] * 100) / c.visible) : null;
@@ -147,6 +150,8 @@ function CameraCoach({ onReport }) {
         facingCamera: 0,
         positions: [],
       };
+      cueStabilityRef.current = { text: "", count: 0 };
+      setLiveCue("Move slightly back so your head and both shoulders stay in the frame.");
       setActive(true);
       timerRef.current = setInterval(() => {
         if (
@@ -160,11 +165,14 @@ function CameraCoach({ onReport }) {
           performance.now(),
         );
         const pose = result.landmarks?.[0];
-        if (!pose) {
-          countersRef.current.frames++;
-          return;
+        const sample = pose ? assessPose(pose) : { visible: false };
+        const cue = cameraCue(sample);
+        if (cueStabilityRef.current.text === cue) {
+          cueStabilityRef.current.count++;
+        } else {
+          cueStabilityRef.current = { text: cue, count: 1 };
         }
-        const sample = assessPose(pose);
+        if (cueStabilityRef.current.count >= 2) setLiveCue(cue);
         const c = countersRef.current;
         c.frames++;
         if (!sample.visible) return;
@@ -239,6 +247,12 @@ function CameraCoach({ onReport }) {
         hidden={!preview}
         aria-label="Local camera preview"
       />
+      {active && (
+        <div className="camera-live-cue" role="status" aria-live="polite">
+          <strong>Live coaching</strong>
+          <p>{liveCue || "Checking your framing…"}</p>
+        </div>
+      )}
       <div className="actions-row">
         {!active ? (
           <button

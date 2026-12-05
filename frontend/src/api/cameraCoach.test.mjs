@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { assessPose, cameraTips } from "../cameraAnalysis.js";
+import { assessPose, cameraCue, cameraTips } from "../cameraAnalysis.js";
 
 const pose = Array.from({ length: 33 }, () => ({
   x: 0.5,
@@ -23,6 +23,32 @@ test("assesses centered upright neutral pose from landmarks", () => {
 });
 test("avoids drawing conclusions when the subject is not visible", () => {
   assert.equal(assessPose([]).visible, false);
+});
+test("gives live camera cues for visible posture conditions", () => {
+  assert.match(cameraCue({ visible: false }), /head and both shoulders/);
+  assert.match(
+    cameraCue({ visible: true, centered: true, upright: false }),
+    /comfortably upright/,
+  );
+  assert.match(
+    cameraCue({
+      visible: true,
+      centered: true,
+      upright: true,
+      shouldersLevel: false,
+    }),
+    /shoulders/,
+  );
+  assert.match(
+    cameraCue({
+      visible: true,
+      centered: true,
+      upright: true,
+      shouldersLevel: true,
+      facingCamera: true,
+    }),
+    /natural gestures/,
+  );
 });
 test("returns actionable coaching from observable metrics only", () => {
   const tips = cameraTips({

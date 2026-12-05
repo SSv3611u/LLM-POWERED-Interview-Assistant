@@ -324,4 +324,6 @@ button.ghost {
 .camera-coach h3 { margin: 0 0 8px; font-family: var(--font-display); }
 .camera-preview { width: min(100%, 420px); max-height: 280px; object-fit: cover; border-radius: var(--radius); background: #15231c; transform: scaleX(-1); margin: 12px 0; }
 .camera-preview[hidden] { display: none; }
+.camera-live-cue { width: min(100%, 420px); box-sizing: border-box; margin: 0 0 12px; padding: 12px 14px; border: 1px solid var(--border); border-left: 4px solid var(--accent); border-radius: 8px; background: #fbf8fd; }
+.camera-live-cue p { margin: 4px 0 0; color: var(--ink-soft); }
 .camera-coach .hint { margin: 8px 0; }
