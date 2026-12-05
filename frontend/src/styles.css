@@ -269,9 +269,20 @@ button.ghost {
 
 .actions-row {
   display: flex;
+  align-items: end;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 12px;
   margin-top: 20px;
+}
+
+.camera-source {
+  display: grid;
+  gap: 4px;
+  min-width: min(240px, 100%);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
 }
 
 .loading-text {

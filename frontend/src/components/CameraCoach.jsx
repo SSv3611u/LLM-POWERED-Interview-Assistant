@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { assessPose, MODEL, WASM } from "../cameraAnalysis.js";
 
+const PHONE_CAMERA = /phone|android|oneplus|mobile|wireless|connected camera/i;
+const LAPTOP_CAMERA = /integrated|built[ -]?in|internal|laptop|webcam|user facing|front camera/i;
+
 function CameraCoach({ onReport }) {
   const videoRef = useRef(null);
   const streamRef = useRef(null);
@@ -19,6 +22,8 @@ function CameraCoach({ onReport }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [preview, setPreview] = useState(false);
+  const [cameraDevices, setCameraDevices] = useState([]);
+  const [selectedCameraId, setSelectedCameraId] = useState("");
 
   function finish() {
     clearInterval(timerRef.current);
@@ -64,16 +69,64 @@ function CameraCoach({ onReport }) {
         throw new Error(
           "Camera access requires HTTPS and a supported browser.",
         );
-      const stream = await navigator.mediaDevices.getUserMedia({
+      const availableCameras = (
+        await navigator.mediaDevices.enumerateDevices()
+      ).filter((device) => device.kind === "videoinput");
+      const labelledCameras = availableCameras.filter((device) => device.label);
+      const preferredCamera =
+        labelledCameras.find(
+          (device) => device.deviceId === selectedCameraId,
+        ) ||
+        labelledCameras.find((device) => LAPTOP_CAMERA.test(device.label)) ||
+        labelledCameras.find((device) => !PHONE_CAMERA.test(device.label));
+      let stream = await navigator.mediaDevices.getUserMedia({
         video: {
-          facingMode: "user",
+          ...(preferredCamera?.deviceId
+            ? { deviceId: { exact: preferredCamera.deviceId } }
+            : { facingMode: "user" }),
           width: { ideal: 640 },
           height: { ideal: 480 },
         },
         audio: false,
       });
+      let cameras = (
+        await navigator.mediaDevices.enumerateDevices()
+      ).filter((device) => device.kind === "videoinput");
+      const laptopCamera = cameras.find((device) =>
+        LAPTOP_CAMERA.test(device.label),
+      ) || cameras.find((device) => !PHONE_CAMERA.test(device.label));
+      const activeDeviceId = stream.getVideoTracks()[0]?.getSettings().deviceId;
+      if (
+        !selectedCameraId &&
+        laptopCamera?.deviceId &&
+        laptopCamera.deviceId !== activeDeviceId
+      ) {
+        try {
+          const laptopStream = await navigator.mediaDevices.getUserMedia({
+            video: {
+              deviceId: { exact: laptopCamera.deviceId },
+              width: { ideal: 640 },
+              height: { ideal: 480 },
+            },
+            audio: false,
+          });
+          stream.getTracks().forEach((track) => track.stop());
+          stream = laptopStream;
+          cameras = (
+            await navigator.mediaDevices.enumerateDevices()
+          ).filter((device) => device.kind === "videoinput");
+        } catch {
+          // Keep the working default camera if the preferred device is unavailable.
+        }
+      }
       streamRef.current = stream;
       setPreview(true);
+      setCameraDevices(cameras);
+      setSelectedCameraId(
+        stream.getVideoTracks()[0]?.getSettings().deviceId ||
+          preferredCamera?.deviceId ||
+          "",
+      );
       const { FilesetResolver, PoseLandmarker } =
         await import("@mediapipe/tasks-vision");
       const files = await FilesetResolver.forVisionTasks(WASM);
@@ -138,6 +191,34 @@ function CameraCoach({ onReport }) {
     }
   }
 
+  async function changeCamera(deviceId) {
+    setSelectedCameraId(deviceId);
+    if (!preview || !deviceId) return;
+    try {
+      const nextStream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          deviceId: { exact: deviceId },
+          width: { ideal: 640 },
+          height: { ideal: 480 },
+        },
+        audio: false,
+      });
+      const video = videoRef.current;
+      if (video) {
+        video.srcObject = nextStream;
+        await video.play();
+      }
+      streamRef.current?.getTracks().forEach((track) => track.stop());
+      streamRef.current = nextStream;
+      const camera = cameraDevices.find((device) => device.deviceId === deviceId);
+      setMessage(`Using ${camera?.label || "selected camera"}.`);
+    } catch (error) {
+      setMessage(
+        error?.message || "Could not switch cameras. Check the device permission and try again.",
+      );
+    }
+  }
+
   return (
     <section className="camera-coach card" aria-labelledby="camera-coach-title">
       <h3 id="camera-coach-title">Optional camera coaching</h3>
@@ -172,6 +253,22 @@ function CameraCoach({ onReport }) {
           <button type="button" className="ghost" onClick={finish}>
             Stop camera coaching
           </button>
+        )}
+        {active && cameraDevices.length > 1 && (
+          <label className="camera-source">
+            Camera source
+            <select
+              value={selectedCameraId}
+              onChange={(event) => changeCamera(event.target.value)}
+              aria-label="Camera source"
+            >
+              {cameraDevices.map((camera, index) => (
+                <option key={camera.deviceId} value={camera.deviceId}>
+                  {camera.label || `Camera ${index + 1}`}
+                </option>
+              ))}
+            </select>
+          </label>
         )}
       </div>
       {message && (
