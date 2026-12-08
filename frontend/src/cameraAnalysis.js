@@ -3,6 +3,8 @@ import { useEffect, useRef, useState } from "react";
 const WASM = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.3.0/wasm";
 const MODEL =
   "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task";
+const FACE_MODEL =
+  "https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite";
 const point = (landmarks, index) => landmarks[index];
 
 function assessPose(landmarks) {
@@ -85,4 +87,4 @@ function cameraTips(report) {
   return tips;
 }
 
-export { assessPose, cameraCue, cameraTips, MODEL, WASM };
+export { assessPose, cameraCue, cameraTips, FACE_MODEL, MODEL, WASM };

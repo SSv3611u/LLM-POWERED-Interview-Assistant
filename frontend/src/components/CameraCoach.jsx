@@ -1,5 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { assessPose, cameraCue, MODEL, WASM } from "../cameraAnalysis.js";
+import {
+  assessPose,
+  cameraCue,
+  FACE_MODEL,
+  MODEL,
+  WASM,
+} from "../cameraAnalysis.js";
 
 const PHONE_CAMERA = /phone|android|oneplus|mobile|wireless|connected camera/i;
 const LAPTOP_CAMERA = /integrated|built[ -]?in|internal|laptop|webcam|user facing|front camera/i;
@@ -8,6 +14,7 @@ function CameraCoach({ onReport, onPauseChange }) {
   const videoRef = useRef(null);
   const streamRef = useRef(null);
   const landmarkerRef = useRef(null);
+  const faceDetectorRef = useRef(null);
   const timerRef = useRef(null);
   const cueStabilityRef = useRef({ text: "", count: 0 });
   const peopleStabilityRef = useRef({ multipleCount: 0, clearCount: 0 });
@@ -43,6 +50,10 @@ function CameraCoach({ onReport, onPauseChange }) {
     timerRef.current = null;
     streamRef.current?.getTracks().forEach((track) => track.stop());
     streamRef.current = null;
+    landmarkerRef.current?.close?.();
+    faceDetectorRef.current?.close?.();
+    landmarkerRef.current = null;
+    faceDetectorRef.current = null;
     if (videoRef.current) videoRef.current.srcObject = null;
     setActive(false);
     setPreview(false);
@@ -72,6 +83,7 @@ function CameraCoach({ onReport, onPauseChange }) {
       clearInterval(timerRef.current);
       streamRef.current?.getTracks().forEach((track) => track.stop());
       landmarkerRef.current?.close?.();
+      faceDetectorRef.current?.close?.();
       onPauseChange?.(false);
     },
     [onPauseChange],
@@ -143,13 +155,18 @@ function CameraCoach({ onReport, onPauseChange }) {
           preferredCamera?.deviceId ||
           "",
       );
-      const { FilesetResolver, PoseLandmarker } =
+      const { FaceDetector, FilesetResolver, PoseLandmarker } =
         await import("@mediapipe/tasks-vision");
       const files = await FilesetResolver.forVisionTasks(WASM);
       landmarkerRef.current = await PoseLandmarker.createFromOptions(files, {
         baseOptions: { modelAssetPath: MODEL, delegate: "CPU" },
         runningMode: "VIDEO",
         numPoses: 2,
+      });
+      faceDetectorRef.current = await FaceDetector.createFromOptions(files, {
+        baseOptions: { modelAssetPath: FACE_MODEL, delegate: "CPU" },
+        runningMode: "VIDEO",
+        minDetectionConfidence: 0.55,
       });
       const video = videoRef.current;
       video.srcObject = stream;
@@ -172,15 +189,25 @@ function CameraCoach({ onReport, onPauseChange }) {
         if (
           !videoRef.current ||
           videoRef.current.readyState < 2 ||
-          !landmarkerRef.current
+          !landmarkerRef.current ||
+          !faceDetectorRef.current
         )
           return;
+        const timestamp = performance.now();
         const result = landmarkerRef.current.detectForVideo(
           videoRef.current,
-          performance.now(),
+          timestamp,
+        );
+        const faceResult = faceDetectorRef.current.detectForVideo(
+          videoRef.current,
+          timestamp,
         );
         const people = result.landmarks || [];
-        if (people.length > 1) {
+        const visiblePeople = Math.max(
+          people.length,
+          faceResult.detections?.length || 0,
+        );
+        if (visiblePeople > 1) {
           peopleStabilityRef.current.multipleCount++;
           peopleStabilityRef.current.clearCount = 0;
           if (peopleStabilityRef.current.multipleCount >= 2)
@@ -189,7 +216,7 @@ function CameraCoach({ onReport, onPauseChange }) {
           peopleStabilityRef.current.multipleCount = 0;
           peopleStabilityRef.current.clearCount++;
           if (peopleStabilityRef.current.clearCount >= 3)
-            updatePresence(people.length === 1 ? "single" : "unknown");
+            updatePresence(visiblePeople === 1 ? "single" : "unknown");
         }
         const pose = people[0];
         const sample = pose ? assessPose(pose) : { visible: false };
@@ -286,7 +313,7 @@ function CameraCoach({ onReport, onPauseChange }) {
           <p>
             More than one person appears to be in view. The interview is paused.
             For solo practice, ask others to leave the camera frame. Pose
-            detection can make mistakes.
+            and face detection can miss or misidentify people.
           </p>
         </div>
       )}
