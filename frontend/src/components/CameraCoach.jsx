@@ -10,6 +10,7 @@ function CameraCoach({ onReport }) {
   const landmarkerRef = useRef(null);
   const timerRef = useRef(null);
   const cueStabilityRef = useRef({ text: "", count: 0 });
+  const peopleStabilityRef = useRef({ multipleCount: 0, clearCount: 0 });
   const countersRef = useRef({
     frames: 0,
     visible: 0,
@@ -24,6 +25,7 @@ function CameraCoach({ onReport }) {
   const [message, setMessage] = useState("");
   const [preview, setPreview] = useState(false);
   const [liveCue, setLiveCue] = useState("");
+  const [cameraPresence, setCameraPresence] = useState("checking");
   const [cameraDevices, setCameraDevices] = useState([]);
   const [selectedCameraId, setSelectedCameraId] = useState("");
 
@@ -36,6 +38,7 @@ function CameraCoach({ onReport }) {
     setActive(false);
     setPreview(false);
     setLiveCue("");
+    setCameraPresence("inactive");
     const c = countersRef.current;
     const rate = (key) =>
       c.visible ? Math.round((c[key] * 100) / c.visible) : null;
@@ -136,7 +139,7 @@ function CameraCoach({ onReport }) {
       landmarkerRef.current = await PoseLandmarker.createFromOptions(files, {
         baseOptions: { modelAssetPath: MODEL, delegate: "CPU" },
         runningMode: "VIDEO",
-        numPoses: 1,
+        numPoses: 2,
       });
       const video = videoRef.current;
       video.srcObject = stream;
@@ -151,6 +154,8 @@ function CameraCoach({ onReport }) {
         positions: [],
       };
       cueStabilityRef.current = { text: "", count: 0 };
+      peopleStabilityRef.current = { multipleCount: 0, clearCount: 0 };
+      setCameraPresence("checking");
       setLiveCue("Move slightly back so your head and both shoulders stay in the frame.");
       setActive(true);
       timerRef.current = setInterval(() => {
@@ -164,7 +169,19 @@ function CameraCoach({ onReport }) {
           videoRef.current,
           performance.now(),
         );
-        const pose = result.landmarks?.[0];
+        const people = result.landmarks || [];
+        if (people.length > 1) {
+          peopleStabilityRef.current.multipleCount++;
+          peopleStabilityRef.current.clearCount = 0;
+          if (peopleStabilityRef.current.multipleCount >= 2)
+            setCameraPresence("multiple");
+        } else {
+          peopleStabilityRef.current.multipleCount = 0;
+          peopleStabilityRef.current.clearCount++;
+          if (peopleStabilityRef.current.clearCount >= 3)
+            setCameraPresence(people.length === 1 ? "single" : "unknown");
+        }
+        const pose = people[0];
         const sample = pose ? assessPose(pose) : { visible: false };
         const cue = cameraCue(sample);
         if (cueStabilityRef.current.text === cue) {
@@ -232,8 +249,8 @@ function CameraCoach({ onReport }) {
       <h3 id="camera-coach-title">Optional camera coaching</h3>
       <p className="hint">
         Check your framing, upright posture, shoulder level and whether you face
-        the camera during practice. This gives practice cues, not a personality
-        or hiring score.
+        the camera during practice. It can also flag when another person appears
+        in frame. These are practice cues, not a personality or hiring score.
       </p>
       <p className="hint">
         Analysis runs in this browser. Video is not recorded, saved or uploaded.
@@ -252,6 +269,20 @@ function CameraCoach({ onReport }) {
           <strong>Live coaching</strong>
           <p>{liveCue || "Checking your framing…"}</p>
         </div>
+      )}
+      {active && cameraPresence === "multiple" && (
+        <div className="camera-presence-warning" role="status" aria-live="polite">
+          <strong>Additional person detected</strong>
+          <p>
+            More than one person appears to be in view. For solo practice, ask
+            others to leave the camera frame. Pose detection can make mistakes.
+          </p>
+        </div>
+      )}
+      {active && cameraPresence === "single" && (
+        <p className="camera-presence-ok" role="status">
+          One person detected in frame.
+        </p>
       )}
       <div className="actions-row">
         {!active ? (
