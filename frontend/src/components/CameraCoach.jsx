@@ -4,13 +4,14 @@ import { assessPose, cameraCue, MODEL, WASM } from "../cameraAnalysis.js";
 const PHONE_CAMERA = /phone|android|oneplus|mobile|wireless|connected camera/i;
 const LAPTOP_CAMERA = /integrated|built[ -]?in|internal|laptop|webcam|user facing|front camera/i;
 
-function CameraCoach({ onReport }) {
+function CameraCoach({ onReport, onPauseChange }) {
   const videoRef = useRef(null);
   const streamRef = useRef(null);
   const landmarkerRef = useRef(null);
   const timerRef = useRef(null);
   const cueStabilityRef = useRef({ text: "", count: 0 });
   const peopleStabilityRef = useRef({ multipleCount: 0, clearCount: 0 });
+  const pauseLatchRef = useRef(false);
   const countersRef = useRef({
     frames: 0,
     visible: 0,
@@ -29,6 +30,14 @@ function CameraCoach({ onReport }) {
   const [cameraDevices, setCameraDevices] = useState([]);
   const [selectedCameraId, setSelectedCameraId] = useState("");
 
+  function updatePresence(nextPresence) {
+    if (nextPresence === "multiple") pauseLatchRef.current = true;
+    if (nextPresence === "single" || nextPresence === "inactive")
+      pauseLatchRef.current = false;
+    setCameraPresence(nextPresence);
+    onPauseChange?.(pauseLatchRef.current);
+  }
+
   function finish() {
     clearInterval(timerRef.current);
     timerRef.current = null;
@@ -38,7 +47,7 @@ function CameraCoach({ onReport }) {
     setActive(false);
     setPreview(false);
     setLiveCue("");
-    setCameraPresence("inactive");
+    updatePresence("inactive");
     const c = countersRef.current;
     const rate = (key) =>
       c.visible ? Math.round((c[key] * 100) / c.visible) : null;
@@ -63,8 +72,9 @@ function CameraCoach({ onReport }) {
       clearInterval(timerRef.current);
       streamRef.current?.getTracks().forEach((track) => track.stop());
       landmarkerRef.current?.close?.();
+      onPauseChange?.(false);
     },
-    [],
+    [onPauseChange],
   );
 
   async function start() {
@@ -155,7 +165,7 @@ function CameraCoach({ onReport }) {
       };
       cueStabilityRef.current = { text: "", count: 0 };
       peopleStabilityRef.current = { multipleCount: 0, clearCount: 0 };
-      setCameraPresence("checking");
+      updatePresence("checking");
       setLiveCue("Move slightly back so your head and both shoulders stay in the frame.");
       setActive(true);
       timerRef.current = setInterval(() => {
@@ -174,12 +184,12 @@ function CameraCoach({ onReport }) {
           peopleStabilityRef.current.multipleCount++;
           peopleStabilityRef.current.clearCount = 0;
           if (peopleStabilityRef.current.multipleCount >= 2)
-            setCameraPresence("multiple");
+            updatePresence("multiple");
         } else {
           peopleStabilityRef.current.multipleCount = 0;
           peopleStabilityRef.current.clearCount++;
           if (peopleStabilityRef.current.clearCount >= 3)
-            setCameraPresence(people.length === 1 ? "single" : "unknown");
+            updatePresence(people.length === 1 ? "single" : "unknown");
         }
         const pose = people[0];
         const sample = pose ? assessPose(pose) : { visible: false };
@@ -274,8 +284,18 @@ function CameraCoach({ onReport }) {
         <div className="camera-presence-warning" role="status" aria-live="polite">
           <strong>Additional person detected</strong>
           <p>
-            More than one person appears to be in view. For solo practice, ask
-            others to leave the camera frame. Pose detection can make mistakes.
+            More than one person appears to be in view. The interview is paused.
+            For solo practice, ask others to leave the camera frame. Pose
+            detection can make mistakes.
+          </p>
+        </div>
+      )}
+      {active && cameraPresence === "unknown" && pauseLatchRef.current && (
+        <div className="camera-presence-warning" role="status" aria-live="polite">
+          <strong>Interview paused</strong>
+          <p>
+            The camera cannot confirm that only one person is in view. Adjust
+            your framing so you are clearly visible to resume.
           </p>
         </div>
       )}
@@ -295,7 +315,12 @@ function CameraCoach({ onReport }) {
             {busy ? "Preparing camera…" : "Start camera coaching"}
           </button>
         ) : (
-          <button type="button" className="ghost" onClick={finish}>
+          <button
+            type="button"
+            className="ghost"
+            onClick={finish}
+            disabled={pauseLatchRef.current && cameraPresence !== "single"}
+          >
             Stop camera coaching
           </button>
         )}

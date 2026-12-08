@@ -329,4 +329,6 @@ button.ghost {
 .camera-presence-warning { width: min(100%, 420px); box-sizing: border-box; margin: 0 0 12px; padding: 12px 14px; border: 1px solid #d89a42; border-left: 4px solid #c77a11; border-radius: 8px; background: #fff8eb; color: #633d08; }
 .camera-presence-warning p { margin: 4px 0 0; }
 .camera-presence-ok { width: fit-content; margin: 0 0 12px; color: #24633d; font-size: 13px; }
+.interview-pause-banner { margin: 14px 0; padding: 14px 16px; border: 1px solid #d89a42; border-left: 5px solid #c77a11; border-radius: 8px; background: #fff8eb; color: #633d08; }
+.interview-pause-banner p { margin: 4px 0 0; }
 .camera-coach .hint { margin: 8px 0; }

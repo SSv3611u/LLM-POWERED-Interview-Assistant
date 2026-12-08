@@ -10,6 +10,7 @@ export default function QuestionCard({
   isLast,
   answerText,
   onAnswerChange,
+  paused = false,
 }) {
   const recorderRef = useRef(null)
   const chunksRef = useRef([])
@@ -30,6 +31,12 @@ export default function QuestionCard({
     clearInterval(meterTimerRef.current)
   }, [])
   useEffect(() => () => { if (recordingUrl) URL.revokeObjectURL(recordingUrl) }, [recordingUrl])
+  useEffect(() => {
+    if (paused && recorderRef.current?.state === 'recording') {
+      recorderRef.current.stop()
+      setVoiceMessage('Dictation stopped because the interview is paused.')
+    }
+  }, [paused])
 
   async function toggleVoiceInput() {
     setVoiceMessage('')
@@ -103,7 +110,7 @@ export default function QuestionCard({
   function handleSubmit(e) {
     e.preventDefault()
 
-    if (!answerText.trim()) return
+    if (paused || !answerText.trim()) return
 
     if (recorderRef.current?.state === 'recording') recorderRef.current.stop()
     onSubmit(answerText)
@@ -128,12 +135,13 @@ export default function QuestionCard({
               onChange={(e) => onAnswerChange(e.target.value)}
               placeholder="Type your answer here..."
               required
+              disabled={paused}
             />
             <div className="voice-answer-controls">
-              <button className="ghost voice-button" type="button" onClick={toggleVoiceInput} disabled={submitting} aria-pressed={isListening}>
+              <button className="ghost voice-button" type="button" onClick={toggleVoiceInput} disabled={submitting || paused} aria-pressed={isListening}>
                 {isListening ? 'Stop dictation' : '🎙 Dictate answer'}
               </button>
-              {microphones.length > 1 && <select aria-label="Microphone" value={microphoneId} onChange={event => setMicrophoneId(event.target.value)} disabled={isListening}><option value="">Default microphone</option>{microphones.map((device, index) => <option key={device.deviceId} value={device.deviceId}>{device.label || `Microphone ${index + 1}`}</option>)}</select>}
+              {microphones.length > 1 && <select aria-label="Microphone" value={microphoneId} onChange={event => setMicrophoneId(event.target.value)} disabled={isListening || paused}><option value="">Default microphone</option>{microphones.map((device, index) => <option key={device.deviceId} value={device.deviceId}>{device.label || `Microphone ${index + 1}`}</option>)}</select>}
               <span className="voice-status" aria-live="polite">{isListening ? 'Listening… Speak your answer, then stop dictation.' : voiceMessage}</span>
             </div>
             {recordingUrl && <div className="answer-playback"><label htmlFor="answer-playback">Play back your recording</label><audio id="answer-playback" controls preload="metadata" src={recordingUrl} onError={() => setVoiceMessage('This recording could not be played. Try recording again or use another browser.')}>Audio playback is not supported in this browser.</audio></div>}
@@ -143,7 +151,7 @@ export default function QuestionCard({
             <button
               className="primary"
               type="submit"
-              disabled={submitting}
+              disabled={submitting || paused}
             >
               {submitting
                 ? 'Evaluating...'
@@ -175,6 +183,7 @@ export default function QuestionCard({
           <div className="actions-row">
             <button
               className="primary"
+              disabled={paused}
               onClick={onNext}
             >
               {isLast

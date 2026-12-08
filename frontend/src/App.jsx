@@ -36,6 +36,7 @@ export default function App() {
   const [feedbackByQuestion, setFeedbackByQuestion] = useState({});
   const [summary, setSummary] = useState(null);
   const [cameraReport, setCameraReport] = useState(null);
+  const [cameraPaused, setCameraPaused] = useState(false);
   const [history, setHistory] = useState([]);
   const [evaluation, setEvaluation] = useState(null);
   const [profile, setProfile] = useState(null);
@@ -212,6 +213,7 @@ export default function App() {
     }
   }
   async function handleSubmitAnswer(answerText) {
+    if (cameraPaused) return;
     setLoading(true);
     setError(null);
     try {
@@ -235,6 +237,7 @@ export default function App() {
     }
   }
   async function handleNext() {
+    if (cameraPaused) return;
     const isLast =
       currentIndex === questions.length - 1 &&
       !feedbackByQuestion[questions[currentIndex]?.id]?.nextQuestion;
@@ -475,12 +478,26 @@ export default function App() {
               Save and exit
             </button>
           </div>
-          <CameraCoach onReport={setCameraReport} />
+          <CameraCoach
+            onReport={setCameraReport}
+            onPauseChange={setCameraPaused}
+          />
+          {cameraPaused && (
+            <div className="interview-pause-banner" role="alert">
+              <strong>Interview paused</strong>
+              <p>
+                More than one person was detected, or the camera cannot confirm
+                that only one person is in view. The interview will resume when
+                one person is clearly visible.
+              </p>
+            </div>
+          )}
           <ProgressRail
             questions={questions}
             currentIndex={currentIndex}
             answeredIds={answeredIds}
             onNavigate={setCurrentIndex}
+            disabled={cameraPaused}
           />
           <QuestionCard
             key={currentQuestion.id}
@@ -498,6 +515,7 @@ export default function App() {
             }
             onSubmit={handleSubmitAnswer}
             submitting={loading}
+            paused={cameraPaused}
             feedback={currentFeedback}
             onNext={handleNext}
             isLast={
