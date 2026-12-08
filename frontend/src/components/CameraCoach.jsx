@@ -1,7 +1,14 @@
-import { useEffect, useRef, useState } from "react";
+import {
+  forwardRef,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+} from "react";
 import {
   assessPose,
   cameraCue,
+  cameraTips,
   FACE_MODEL,
   MODEL,
   WASM,
@@ -10,7 +17,10 @@ import {
 const PHONE_CAMERA = /phone|android|oneplus|mobile|wireless|connected camera/i;
 const LAPTOP_CAMERA = /integrated|built[ -]?in|internal|laptop|webcam|user facing|front camera/i;
 
-function CameraCoach({ onReport, onPauseChange }) {
+const CameraCoach = forwardRef(function CameraCoach(
+  { onReport, onPauseChange },
+  ref,
+) {
   const videoRef = useRef(null);
   const streamRef = useRef(null);
   const landmarkerRef = useRef(null);
@@ -36,6 +46,7 @@ function CameraCoach({ onReport, onPauseChange }) {
   const [cameraPresence, setCameraPresence] = useState("checking");
   const [cameraDevices, setCameraDevices] = useState([]);
   const [selectedCameraId, setSelectedCameraId] = useState("");
+  const [finishedReport, setFinishedReport] = useState(null);
 
   function updatePresence(nextPresence) {
     if (nextPresence === "multiple") pauseLatchRef.current = true;
@@ -70,6 +81,7 @@ function CameraCoach({ onReport, onPauseChange }) {
       uprightPercent: rate("upright"),
       facingCameraPercent: rate("facingCamera"),
     };
+    setFinishedReport(report.samples ? report : null);
     onReport(report.samples ? report : null);
     setMessage(
       report.samples
@@ -77,6 +89,8 @@ function CameraCoach({ onReport, onPauseChange }) {
         : "No clear camera samples were available. Try again with better lighting and framing.",
     );
   }
+
+  useImperativeHandle(ref, () => ({ finish }), [onReport]);
 
   useEffect(
     () => () => {
@@ -92,6 +106,7 @@ function CameraCoach({ onReport, onPauseChange }) {
   async function start() {
     setBusy(true);
     setMessage("");
+    setFinishedReport(null);
     try {
       if (!navigator.mediaDevices?.getUserMedia)
         throw new Error(
@@ -373,8 +388,32 @@ function CameraCoach({ onReport, onPauseChange }) {
           {message}
         </p>
       )}
+      {finishedReport && (
+        <section className="camera-finished-report" aria-live="polite">
+          <h4>Camera practice report</h4>
+          <div className="rubric-grid">
+            {[
+              ["In frame", finishedReport.visiblePercent],
+              ["Centered", finishedReport.centeredPercent],
+              ["Upright posture", finishedReport.uprightPercent],
+              ["Shoulders level", finishedReport.levelShouldersPercent],
+              ["Facing camera", finishedReport.facingCameraPercent],
+            ].map(([label, value]) => (
+              <div key={label}>
+                <span>{label}</span>
+                <strong>{value == null ? "Not enough data" : `${value}%`}</strong>
+              </div>
+            ))}
+          </div>
+          <ul>
+            {cameraTips(finishedReport).map((tip) => (
+              <li key={tip}>{tip}</li>
+            ))}
+          </ul>
+        </section>
+      )}
     </section>
   );
-}
+});
 
 export default CameraCoach;

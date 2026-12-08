@@ -46,6 +46,7 @@ export default function App() {
     difficulty: "Adaptive",
   });
   const revision = useRef(0);
+  const cameraCoachRef = useRef(null);
   const [attempt, setAttempt] = useState(0);
   const [progressError, setProgressError] = useState("");
   const [progressLoading, setProgressLoading] = useState(true);
@@ -242,6 +243,7 @@ export default function App() {
       currentIndex === questions.length - 1 &&
       !feedbackByQuestion[questions[currentIndex]?.id]?.nextQuestion;
     if (isLast) {
+      cameraCoachRef.current?.finish();
       setLoading(true);
       try {
         const s = await getSummary(sessionId);
@@ -479,6 +481,7 @@ export default function App() {
             </button>
           </div>
           <CameraCoach
+            ref={cameraCoachRef}
             onReport={setCameraReport}
             onPauseChange={setCameraPaused}
           />
